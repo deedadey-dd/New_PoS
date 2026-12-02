@@ -1,10 +1,86 @@
 {% extends 'base.html' %}
 {% load sort_tags %}
+{% load core_filters %}
+{% load humanize %}
+{% load static %}
 
 {% block title %}Sales History{% endblock %}
 
+{% block extra_css %}
+<style>
+    .summary-card-mini {
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+        border: 1px solid rgba(0, 0, 0, 0.06);
+        background: #ffffff;
+    }
+    .summary-card-mini:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 20px -4px rgba(0, 0, 0, 0.08) !important;
+    }
+    .summary-icon-box {
+        width: 40px;
+        height: 40px;
+        border-radius: 10px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.15rem;
+    }
+    .nav-pill-custom {
+        padding: 0.4rem 0.85rem;
+        border-radius: 50rem;
+        font-weight: 600;
+        font-size: 0.82rem;
+        color: #64748b;
+        background: #f1f5f9;
+        text-decoration: none;
+        transition: all 0.2s ease;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        white-space: nowrap;
+    }
+    .nav-pill-custom:hover {
+        background: #e2e8f0;
+        color: #1e293b;
+    }
+    .nav-pill-custom.active {
+        background: #0f172a;
+        color: #ffffff;
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.15);
+    }
+    .nav-pill-custom.active.pill-warning {
+        background: #d97706;
+        color: #ffffff;
+        box-shadow: 0 4px 12px rgba(217, 119, 6, 0.25);
+    }
+    .nav-pill-custom.active.pill-info {
+        background: #0284c7;
+        color: #ffffff;
+        box-shadow: 0 4px 12px rgba(2, 132, 199, 0.25);
+    }
+    .nav-pill-custom.active.pill-danger {
+        background: #dc2626;
+        color: #ffffff;
+        box-shadow: 0 4px 12px rgba(220, 38, 38, 0.25);
+    }
+    .nav-pill-custom.active.pill-success {
+        background: #16a34a;
+        color: #ffffff;
+        box-shadow: 0 4px 12px rgba(22, 163, 74, 0.25);
+    }
+    .nav-pill-count {
+        font-size: 0.72rem;
+        padding: 0.15rem 0.45rem;
+        border-radius: 50rem;
+        font-weight: 700;
+        line-height: 1;
+    }
+</style>
+{% endblock %}
+
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="d-flex justify-content-between align-items-center mb-3">
     <div>
         <h2 class="mb-1">Sales History</h2>
         <p class="text-muted mb-0">View and manage sales transactions</p>
@@ -35,10 +111,108 @@
     </div>
 </div>
 
+<!-- Quick Filter Pills -->
+<div class="card mb-3 border-0 shadow-sm">
+    <div class="card-body p-3">
+        <!-- Tier 1: Refund & Activity Quick Filter Pills -->
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <span class="text-muted small fw-bold text-uppercase me-1" style="font-size: 0.75rem; letter-spacing: 0.5px; min-width: 65px;">Refunds:</span>
+            <a href="?{% if selected_payment %}payment={{ selected_payment }}&{% endif %}{% if selected_shop %}shop={{ selected_shop }}&{% endif %}{% if date_from %}date_from={{ date_from }}&{% endif %}{% if date_to %}date_to={{ date_to }}&{% endif %}{% if selected_status %}status={{ selected_status }}&{% endif %}{% if q %}q={{ q }}&{% endif %}"
+               class="nav-pill-custom {% if not selected_refund_status %}active{% endif %}">
+                <i class="bi bi-grid-fill"></i> All Sales
+            </a>
+            <a href="?refund_status=pending_approval{% if selected_payment %}&payment={{ selected_payment }}{% endif %}{% if selected_shop %}&shop={{ selected_shop }}{% endif %}{% if date_from %}&date_from={{ date_from }}{% endif %}{% if date_to %}&date_to={{ date_to }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}{% if q %}&q={{ q }}{% endif %}"
+               class="nav-pill-custom pill-warning {% if selected_refund_status == 'pending_approval' %}active{% endif %}">
+                <i class="bi bi-hourglass-split"></i> Pending Approval
+                {% if count_pending_approval > 0 %}
+                <span class="badge rounded-pill bg-warning text-dark nav-pill-count ms-1">{{ count_pending_approval }}</span>
+                {% endif %}
+            </a>
+            <a href="?refund_status=pending_payout{% if selected_payment %}&payment={{ selected_payment }}{% endif %}{% if selected_shop %}&shop={{ selected_shop }}{% endif %}{% if date_from %}&date_from={{ date_from }}{% endif %}{% if date_to %}&date_to={{ date_to }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}{% if q %}&q={{ q }}{% endif %}"
+               class="nav-pill-custom pill-info {% if selected_refund_status == 'pending_payout' %}active{% endif %}">
+                <i class="bi bi-cash-coin"></i> Awaiting Payout
+                {% if count_pending_payout > 0 %}
+                <span class="badge rounded-pill bg-info text-white nav-pill-count ms-1">{{ count_pending_payout }}</span>
+                {% endif %}
+            </a>
+            <a href="?refund_status=halted{% if selected_payment %}&payment={{ selected_payment }}{% endif %}{% if selected_shop %}&shop={{ selected_shop }}{% endif %}{% if date_from %}&date_from={{ date_from }}{% endif %}{% if date_to %}&date_to={{ date_to }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}{% if q %}&q={{ q }}{% endif %}"
+               class="nav-pill-custom pill-warning {% if selected_refund_status == 'halted' %}active{% endif %}">
+                <i class="bi bi-pause-circle"></i> Halted Dispatch
+                {% if count_halted > 0 %}
+                <span class="badge rounded-pill bg-secondary text-white nav-pill-count ms-1">{{ count_halted }}</span>
+                {% endif %}
+            </a>
+            <a href="?refund_status=refunded{% if selected_payment %}&payment={{ selected_payment }}{% endif %}{% if selected_shop %}&shop={{ selected_shop }}{% endif %}{% if date_from %}&date_from={{ date_from }}{% endif %}{% if date_to %}&date_to={{ date_to }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}{% if q %}&q={{ q }}{% endif %}"
+               class="nav-pill-custom pill-danger {% if selected_refund_status == 'refunded' %}active{% endif %}">
+                <i class="bi bi-arrow-counterclockwise"></i> Fully Refunded
+                {% if count_refunded > 0 %}
+                <span class="badge rounded-pill bg-danger text-white nav-pill-count ms-1">{{ count_refunded }}</span>
+                {% endif %}
+            </a>
+            <a href="?refund_status=no_refunds{% if selected_payment %}&payment={{ selected_payment }}{% endif %}{% if selected_shop %}&shop={{ selected_shop }}{% endif %}{% if date_from %}&date_from={{ date_from }}{% endif %}{% if date_to %}&date_to={{ date_to }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}{% if q %}&q={{ q }}{% endif %}"
+               class="nav-pill-custom pill-success {% if selected_refund_status == 'no_refunds' %}active{% endif %}">
+                <i class="bi bi-check2-circle"></i> Active Sales
+            </a>
+            {% if total_sync_conflicts_count > 0 or request.GET.sync_conflict %}
+            <a href="?sync_conflict=1{% if selected_payment %}&payment={{ selected_payment }}{% endif %}{% if selected_shop %}&shop={{ selected_shop }}{% endif %}{% if date_from %}&date_from={{ date_from }}{% endif %}{% if date_to %}&date_to={{ date_to }}{% endif %}{% if q %}&q={{ q }}{% endif %}"
+               class="nav-pill-custom pill-danger {% if request.GET.sync_conflict == '1' %}active{% endif %}"
+               title="Sales synced from offline mode that had stock or balance discrepancies">
+                <i class="bi bi-exclamation-triangle-fill"></i> Sync Conflicts
+                <span class="badge rounded-pill bg-danger text-white nav-pill-count ms-1">{{ total_sync_conflicts_count|default:0 }}</span>
+            </a>
+            {% endif %}
+        </div>
+
+        <!-- Tier 2: Payment Method Navigation Pills -->
+        <div class="d-flex flex-wrap align-items-center gap-2 pt-2 border-top">
+            <span class="text-muted small fw-bold text-uppercase me-1" style="font-size: 0.75rem; letter-spacing: 0.5px; min-width: 65px;">Payment:</span>
+            <a href="?{% if selected_refund_status %}refund_status={{ selected_refund_status }}&{% endif %}{% if selected_shop %}shop={{ selected_shop }}&{% endif %}{% if date_from %}date_from={{ date_from }}&{% endif %}{% if date_to %}date_to={{ date_to }}&{% endif %}{% if selected_status %}status={{ selected_status }}&{% endif %}{% if q %}q={{ q }}&{% endif %}"
+               class="nav-pill-custom {% if not selected_payment %}active{% endif %}">
+                <i class="bi bi-wallet2"></i> All Payments
+            </a>
+            <a href="?payment=CASH{% if selected_refund_status %}&refund_status={{ selected_refund_status }}{% endif %}{% if selected_shop %}&shop={{ selected_shop }}{% endif %}{% if date_from %}&date_from={{ date_from }}{% endif %}{% if date_to %}&date_to={{ date_to }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}{% if q %}&q={{ q }}{% endif %}"
+               class="nav-pill-custom {% if selected_payment == 'CASH' %}active{% endif %}">
+                <i class="bi bi-cash-stack"></i> Cash
+            </a>
+            <a href="?payment=ECASH{% if selected_refund_status %}&refund_status={{ selected_refund_status }}{% endif %}{% if selected_shop %}&shop={{ selected_shop }}{% endif %}{% if date_from %}&date_from={{ date_from }}{% endif %}{% if date_to %}&date_to={{ date_to }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}{% if q %}&q={{ q }}{% endif %}"
+               class="nav-pill-custom {% if selected_payment == 'ECASH' %}active{% endif %}">
+                <i class="bi bi-credit-card-2-front"></i> E-Cash (Paystack)
+            </a>
+            <a href="?payment=MOMO{% if selected_refund_status %}&refund_status={{ selected_refund_status }}{% endif %}{% if selected_shop %}&shop={{ selected_shop }}{% endif %}{% if date_from %}&date_from={{ date_from }}{% endif %}{% if date_to %}&date_to={{ date_to }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}{% if q %}&q={{ q }}{% endif %}"
+               class="nav-pill-custom {% if selected_payment == 'MOMO' %}active{% endif %}">
+                <i class="bi bi-phone"></i> Local Momo
+            </a>
+            <a href="?payment=CREDIT{% if selected_refund_status %}&refund_status={{ selected_refund_status }}{% endif %}{% if selected_shop %}&shop={{ selected_shop }}{% endif %}{% if date_from %}&date_from={{ date_from }}{% endif %}{% if date_to %}&date_to={{ date_to }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}{% if q %}&q={{ q }}{% endif %}"
+               class="nav-pill-custom {% if selected_payment == 'CREDIT' %}active{% endif %}">
+                <i class="bi bi-journal-bookmark"></i> Credit
+            </a>
+            <a href="?payment=MIXED{% if selected_refund_status %}&refund_status={{ selected_refund_status }}{% endif %}{% if selected_shop %}&shop={{ selected_shop }}{% endif %}{% if date_from %}&date_from={{ date_from }}{% endif %}{% if date_to %}&date_to={{ date_to }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}{% if q %}&q={{ q }}{% endif %}"
+               class="nav-pill-custom {% if selected_payment == 'MIXED' %}active{% endif %}">
+                <i class="bi bi-pie-chart"></i> Mixed
+            </a>
+        </div>
+    </div>
+</div>
+
 <!-- Filters -->
-<div class="card mb-4">
+<div class="card mb-4 border-0 shadow-sm">
     <div class="card-body">
         <form method="get" class="row g-3">
+            {% if selected_payment %}
+            <input type="hidden" name="payment" value="{{ selected_payment }}">
+            {% endif %}
+            {% if selected_dispatch_status %}
+            <input type="hidden" name="dispatch_status" value="{{ selected_dispatch_status }}">
+            {% endif %}
+            
+            <div class="col-md-3">
+                <label class="form-label">Search</label>
+                <div class="input-group">
+                    <span class="input-group-text bg-white border-end-0 text-muted"><i class="bi bi-search"></i></span>
+                    <input type="text" name="q" class="form-control border-start-0 ps-0" placeholder="Invoice #, Customer Name, Phone..." value="{{ q }}">
+                </div>
+            </div>
+            
             <div class="col-md-2">
                 <label class="form-label">From Date</label>
                 <input type="date" name="date_from" class="form-control" value="{{ date_from }}">
@@ -66,7 +240,7 @@
                     {% for att in attendants %}
                     <option value="{{ att.pk }}"
                         {% if selected_attendant == att.pk|stringformat:"i" %}selected{% endif %}>
-                        {{ att.get_full_name|default:att.email|truncatechars:20 }}
+                        {% if att %}{{ att.get_full_name|default:att.email|truncatechars:20 }}{% else %}-{% endif %}
                     </option>
                     {% endfor %}
                 </select>
@@ -75,22 +249,110 @@
             <div class="col-md-2">
                 <label class="form-label">Status</label>
                 <select name="status" class="form-select">
-                    <option value="">All</option>
-                    <option value="COMPLETED" {% if selected_status == 'COMPLETED' %}selected{% endif %}>Completed
-                    </option>
+                    <option value="">All Statuses</option>
+                    <option value="COMPLETED" {% if selected_status == 'COMPLETED' %}selected{% endif %}>Completed</option>
+                    <option value="PENDING_DISPATCH" {% if selected_status == 'PENDING_DISPATCH' %}selected{% endif %}>Pending Dispatch</option>
+                    <option value="PARTIALLY_DISPATCHED" {% if selected_status == 'PARTIALLY_DISPATCHED' %}selected{% endif %}>Partially Dispatched</option>
+                    <option value="HELD" {% if selected_status == 'HELD' %}selected{% endif %}>Held</option>
+                    <option value="REFUNDED" {% if selected_status == 'REFUNDED' %}selected{% endif %}>Refunded</option>
+                    <option value="PENDING" {% if selected_status == 'PENDING' %}selected{% endif %}>Pending Invoice</option>
                     <option value="VOIDED" {% if selected_status == 'VOIDED' %}selected{% endif %}>Voided</option>
-                    <option value="PENDING" {% if selected_status == 'PENDING' %}selected{% endif %}>Pending</option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Refund / Halt</label>
+                <select name="refund_status" class="form-select">
+                    <option value="">All</option>
+                    <option value="pending_approval" {% if selected_refund_status == 'pending_approval' %}selected{% endif %}>Pending Approval</option>
+                    <option value="pending_payout" {% if selected_refund_status == 'pending_payout' %}selected{% endif %}>Awaiting Payout</option>
+                    <option value="halted" {% if selected_refund_status == 'halted' %}selected{% endif %}>Halted Dispatch</option>
+                    <option value="refunded" {% if selected_refund_status == 'refunded' %}selected{% endif %}>Fully Refunded</option>
+                    <option value="all_refunds" {% if selected_refund_status == 'all_refunds' %}selected{% endif %}>All Refunds / Halts</option>
+                    <option value="no_refunds" {% if selected_refund_status == 'no_refunds' %}selected{% endif %}>Active (No Refunds)</option>
                 </select>
             </div>
             <div class="col-md-2 d-flex align-items-end gap-2">
                 <button type="submit" class="btn btn-primary flex-grow-1">
                     <i class="bi bi-filter me-1"></i>Filter
                 </button>
-                <a href="?" class="btn btn-outline-secondary">
+                <a href="{% url 'sales:sale_list' %}" class="btn btn-outline-secondary" title="Reset all filters">
                     <i class="bi bi-x-lg"></i>
                 </a>
             </div>
         </form>
+    </div>
+</div>
+
+<!-- ===== SUMMARY CARDS ===== -->
+<div class="row row-cols-2 row-cols-md-3 row-cols-xl-5 g-3 mb-4">
+    <!-- 1. Total Sales Value -->
+    <div class="col">
+        <div class="card summary-card-mini rounded-4 shadow-sm h-100 p-3">
+            <div class="d-flex justify-content-between align-items-start mb-2">
+                <span class="text-muted small text-uppercase fw-bold">Total Sales</span>
+                <div class="summary-icon-box bg-dark bg-opacity-10 text-dark">
+                    <i class="bi bi-wallet2"></i>
+                </div>
+            </div>
+            <h4 class="mb-1 fw-bold text-dark">{{ currency_symbol }}{{ summary_total_sales_value|floatformat:2|intcomma }}</h4>
+            <div class="text-muted small">{{ summary_total_count }} invoice{{ summary_total_count|pluralize }} ({{ summary_completed_count }} completed)</div>
+        </div>
+    </div>
+
+    <!-- 2. Cash Sales -->
+    <div class="col">
+        <div class="card summary-card-mini rounded-4 shadow-sm h-100 p-3">
+            <div class="d-flex justify-content-between align-items-start mb-2">
+                <span class="text-muted small text-uppercase fw-bold">Cash</span>
+                <div class="summary-icon-box bg-success bg-opacity-10 text-success">
+                    <i class="bi bi-cash-stack"></i>
+                </div>
+            </div>
+            <h4 class="mb-1 fw-bold text-success">{{ currency_symbol }}{{ summary_cash_sales_value|floatformat:2|intcomma }}</h4>
+            <div class="text-muted small">Physical cash received</div>
+        </div>
+    </div>
+
+    <!-- 3. E-Cash Sales -->
+    <div class="col">
+        <div class="card summary-card-mini rounded-4 shadow-sm h-100 p-3">
+            <div class="d-flex justify-content-between align-items-start mb-2">
+                <span class="text-muted small text-uppercase fw-bold">E-Cash</span>
+                <div class="summary-icon-box bg-primary bg-opacity-10 text-primary">
+                    <i class="bi bi-credit-card-2-front"></i>
+                </div>
+            </div>
+            <h4 class="mb-1 fw-bold text-primary">{{ currency_symbol }}{{ summary_ecash_sales_value|floatformat:2|intcomma }}</h4>
+            <div class="text-muted small">Paystack / Digital POS</div>
+        </div>
+    </div>
+
+    <!-- 4. Local Momo Sales -->
+    <div class="col">
+        <div class="card summary-card-mini rounded-4 shadow-sm h-100 p-3">
+            <div class="d-flex justify-content-between align-items-start mb-2">
+                <span class="text-muted small text-uppercase fw-bold">Local Momo</span>
+                <div class="summary-icon-box bg-warning bg-opacity-10 text-warning">
+                    <i class="bi bi-phone"></i>
+                </div>
+            </div>
+            <h4 class="mb-1 fw-bold text-warning">{{ currency_symbol }}{{ summary_momo_sales_value|floatformat:2|intcomma }}</h4>
+            <div class="text-muted small">Mobile money received</div>
+        </div>
+    </div>
+
+    <!-- 5. Credit Sales -->
+    <div class="col">
+        <div class="card summary-card-mini rounded-4 shadow-sm h-100 p-3">
+            <div class="d-flex justify-content-between align-items-start mb-2">
+                <span class="text-muted small text-uppercase fw-bold">Credit Sales</span>
+                <div class="summary-icon-box bg-danger bg-opacity-10 text-danger">
+                    <i class="bi bi-journal-bookmark"></i>
+                </div>
+            </div>
+            <h4 class="mb-1 fw-bold text-danger">{{ currency_symbol }}{{ summary_credit_sales_value|floatformat:2|intcomma }}</h4>
+            <div class="text-muted small">Sold on customer credit</div>
+        </div>
     </div>
 </div>
 
@@ -102,9 +364,10 @@
                 <thead>
                     <tr>
                         <th>{% sort_link "Sale #" "sale_number" %}</th>
-                        <th>{% sort_link "Date" "created_at" %}</th>
+                        <th>{% sort_link "Date / Activity" "latest_activity" %}</th>
                         <th>Shop</th>
-                        <th>{% sort_link "Attendant" "attendant__username" %}</th>
+                        <th>Customer</th>
+                        <th>{% sort_link "Attendant" "attendant" %}</th>
                         <th>{% sort_link "Payment" "payment_method" %}</th>
                         <th>{% sort_link "Total" "total" %}</th>
                         <th>{% sort_link "Status" "status" %}</th>
@@ -120,14 +383,60 @@
                                 {{ sale.sale_number }}
                             </a>
                         </td>
-                        <td>{{ sale.created_at|date:"M d, Y H:i" }}</td>
+                        <td>
+                            <div class="fw-semibold text-dark">{{ sale.created_at|date:"M d, Y H:i" }}</div>
+                            {% if sale.has_recent_activity %}
+                                <div class="mt-1">
+                                    {% if sale.has_pending_refund %}
+                                        <span class="badge bg-warning text-dark py-1 px-2 border" title="Refund request pending approval (Activity: {{ sale.latest_activity|default:sale.updated_at|date:'M d, Y H:i' }})" data-bs-toggle="tooltip">
+                                            <i class="bi bi-hourglass-split me-1"></i>Refund req {{ sale.latest_activity|default:sale.updated_at|timesince }} ago
+                                        </span>
+                                    {% elif sale.has_approved_pending_payout %}
+                                        <span class="badge bg-info text-white py-1 px-2" title="Approved refund awaiting payout (Activity: {{ sale.latest_activity|default:sale.updated_at|date:'M d, Y H:i' }})" data-bs-toggle="tooltip">
+                                            <i class="bi bi-cash-coin me-1"></i>Awaiting payout {{ sale.latest_activity|default:sale.updated_at|timesince }} ago
+                                        </span>
+                                    {% elif sale.status == 'REFUNDED' %}
+                                        <span class="badge bg-danger py-1 px-2" title="Sale refunded (Activity: {{ sale.latest_activity|default:sale.updated_at|date:'M d, Y H:i' }})" data-bs-toggle="tooltip">
+                                            <i class="bi bi-arrow-counterclockwise me-1"></i>Refunded {{ sale.latest_activity|default:sale.updated_at|timesince }} ago
+                                        </span>
+                                    {% elif sale.is_halted %}
+                                        <span class="badge bg-secondary py-1 px-2" title="Dispatch halted (Activity: {{ sale.latest_activity|default:sale.updated_at|date:'M d, Y H:i' }})" data-bs-toggle="tooltip">
+                                            <i class="bi bi-pause-circle me-1"></i>Halted {{ sale.latest_activity|default:sale.updated_at|timesince }} ago
+                                        </span>
+                                    {% else %}
+                                        <span class="badge bg-light text-muted border py-1 px-2" title="Activity: {{ sale.latest_activity|default:sale.updated_at|date:'M d, Y H:i' }}" data-bs-toggle="tooltip">
+                                            <i class="bi bi-clock-history text-primary me-1"></i>Active {{ sale.latest_activity|default:sale.updated_at|timesince }} ago
+                                        </span>
+                                    {% endif %}
+                                </div>
+                            {% endif %}
+                        </td>
                         <td>{{ sale.shop.name }}</td>
-                        <td>{{ sale.attendant.get_full_name|default:sale.attendant.email }}</td>
+                        <td>
+                            {% if sale.customer %}
+                                <span class="badge bg-light text-dark border" data-bs-toggle="tooltip" title="Registered Customer">
+                                    <i class="bi bi-person-check-fill text-success me-1"></i>{{ sale.customer.name }}
+                                </span>
+                            {% elif sale.customer_name %}
+                                <span class="badge bg-light text-dark border" data-bs-toggle="tooltip" title="Walk-in Customer">
+                                    <i class="bi bi-person-fill text-muted me-1"></i>{{ sale.customer_name }}
+                                </span>
+                            {% else %}
+                                <span class="badge bg-light text-dark border" data-bs-toggle="tooltip" title="Walk-in Customer">
+                                    <i class="bi bi-person-fill text-muted me-1"></i>Walk-in Customer
+                                </span>
+                            {% endif %}
+                        </td>
+                        <td>{% if sale.attendant %}{{ sale.attendant.get_full_name|default:sale.attendant.email }}{% else %}-{% endif %}</td>
                         <td>
                             {% if sale.payment_method == 'CASH' %}
                             <span class="badge bg-success">Cash</span>
                             {% elif sale.payment_method == 'ECASH' %}
-                            <span class="badge bg-primary">E-Cash</span>
+                                {% if sale.id in sale_provider_map %}
+                                <span class="badge bg-primary">{{ sale_provider_map|get_item:sale.id }}</span>
+                                {% else %}
+                                <span class="badge bg-primary">E-Cash</span>
+                                {% endif %}
                             {% elif sale.payment_method == 'CREDIT' %}
                             <span class="badge bg-warning">Credit</span>
                             {% else %}
@@ -138,19 +447,153 @@
                         <td>
                             {% if sale.status == 'COMPLETED' %}
                             <span class="badge bg-success">Completed</span>
+                            {% elif sale.status == 'PARTIALLY_DISPATCHED' %}
+                            <span class="badge bg-info text-dark">Partially Dispatched</span>
+                            {% elif sale.status == 'PENDING_DISPATCH' %}
+                            <span class="badge bg-warning text-dark">Pending Dispatch</span>
                             {% elif sale.status == 'VOIDED' %}
                             <span class="badge bg-danger">Voided</span>
+                            {% elif sale.status == 'REFUNDED' %}
+                            <span class="badge bg-secondary">Refunded</span>
+                            {% elif sale.status == 'HELD' %}
+                            <span class="badge bg-warning text-dark">Held</span>
                             {% elif sale.status == 'PENDING' %}
-                            <span class="badge bg-warning">Pending</span>
+                            <span class="badge bg-primary">Pending Invoice</span>
                             {% else %}
                             <span class="badge bg-secondary">{{ sale.get_status_display }}</span>
                             {% endif %}
+                            {% if sale.has_sync_conflict %}
+                            <span class="badge bg-danger text-white border border-danger ms-1" data-bs-toggle="tooltip" title="{{ sale.sync_conflict_notes|default:'Inventory discrepancy during offline sync' }}">
+                                <i class="bi bi-exclamation-triangle-fill me-1"></i>Sync Conflict
+                            </span>
+                            {% endif %}
+                            {% if sale.has_approved_pending_payout %}
+                                <div class="mt-1">
+                                    <span class="badge bg-info text-dark border border-info" data-bs-toggle="tooltip" title="Refund approved by Accountant; awaiting cashier disbursement">
+                                        <i class="bi bi-cash-stack me-1"></i>Awaiting Payout
+                                    </span>
+                                </div>
+                            {% elif sale.has_pending_refund %}
+                                <div class="mt-1">
+                                    {% if sale.has_pending_halt %}
+                                    <span class="badge bg-warning text-dark border border-warning" data-bs-toggle="tooltip" title="Halt & partial refund awaiting Accountant approval">
+                                        <i class="bi bi-stop-circle me-1"></i>Halt Pending
+                                    </span>
+                                    {% else %}
+                                    <span class="badge bg-warning text-dark border border-warning" data-bs-toggle="tooltip" title="Refund request awaiting Accountant approval">
+                                        <i class="bi bi-clock-history me-1"></i>Refund Pending
+                                    </span>
+                                    {% endif %}
+                                </div>
+                            {% elif sale.is_halted %}
+                                <div class="mt-1">
+                                    <span class="badge bg-warning text-dark border border-warning" data-bs-toggle="tooltip" title="Dispatch halted by Shop Manager">
+                                        <i class="bi bi-pause-circle me-1"></i>Halted
+                                    </span>
+                                </div>
+                            {% endif %}
                         </td>
                         <td class="text-end">
-                            <a href="{% url 'sales:sale_receipt' sale.pk %}" class="btn btn-sm btn-outline-info"
-                                target="_blank">
+                            {% if role_name == 'SHOP_CASHIER' %}
+                                {% if sale.status == 'PENDING' %}
+                                    <button class="btn btn-sm btn-success pay-invoice-btn me-1"
+                                            data-sale-id="{{ sale.id }}"
+                                            data-sale-number="{{ sale.sale_number }}"
+                                            data-sale-total="{{ sale.total }}"
+                                            data-has-customer="{% if sale.customer %}true{% else %}false{% endif %}"
+                                            data-disallow-momo="{% if sale.shop.shop_settings %}{% if sale.shop.shop_settings.disallow_manual_momo_amount %}true{% else %}false{% endif %}{% elif shop_settings %}{% if shop_settings.disallow_manual_momo_amount %}true{% else %}false{% endif %}{% else %}true{% endif %}">
+                                        Pay
+                                    </button>
+                                {% elif sale.status == 'COMPLETED' or sale.status == 'PENDING_DISPATCH' or sale.status == 'PARTIALLY_DISPATCHED' %}
+                                    {% if current_tenant.enable_refunds %}
+                                        {% if sale.has_approved_pending_payout %}
+                                        <a href="{% url 'sales:refund_request_list' %}?status=PENDING_PAYOUT" class="btn btn-sm btn-outline-info me-1" data-bs-toggle="tooltip" title="Refund approved by Accountant; click to disburse payout">
+                                            <i class="bi bi-cash-stack me-1"></i>Disburse Payout
+                                        </a>
+                                        {% elif sale.has_pending_refund %}
+                                        <button class="btn btn-sm btn-outline-secondary me-1 disabled" data-bs-toggle="tooltip" title="Refund request already pending Accountant approval">
+                                            <i class="bi bi-clock-history me-1"></i>Pending
+                                        </button>
+                                        {% elif sale.status == 'PENDING_DISPATCH' and not sale.is_halted or sale.status == 'PARTIALLY_DISPATCHED' and not sale.is_halted %}
+                                        <button class="btn btn-sm btn-outline-secondary me-1 disabled" data-bs-toggle="tooltip" title="Undispatched items — Shop Manager must halt dispatch before a refund can be requested">
+                                            <i class="bi bi-box-seam me-1"></i>Pending Dispatch
+                                        </button>
+                                        {% else %}
+                                        {% if sale.can_be_resumed %}
+                                        <button class="btn btn-sm btn-outline-success me-1 inline-resume-btn" 
+                                                data-sale-id="{{ sale.id }}" 
+                                                data-sale-number="{{ sale.sale_number }}"
+                                                data-bs-toggle="tooltip" 
+                                                title="Resume dispatch if halted by mistake">
+                                            <i class="bi bi-play-circle me-1"></i>Resume
+                                        </button>
+                                        {% endif %}
+                                        <button class="btn btn-sm btn-outline-warning me-1 inline-refund-btn" 
+                                                data-sale-id="{{ sale.id }}" 
+                                                data-sale-number="{{ sale.sale_number }}"
+                                                data-total="{{ sale.total|floatformat:'2' }}"
+                                                data-amount-paid="{{ sale.amount_paid|floatformat:'2' }}"
+                                                data-payment-method="{{ sale.payment_method }}"
+                                                data-payment-display="{{ sale.get_payment_method_display }}"
+                                                data-customer="{% if sale.customer %}{{ sale.customer.name }}{% elif sale.customer_name %}{{ sale.customer_name }}{% else %}Walk-in Customer{% endif %}"
+                                                data-is-partial-halt="{% if sale.is_partially_dispatched %}true{% elif sale.is_halted and sale.dispatched_total > 0 %}true{% elif sale.amount_paid > sale.total %}true{% else %}false{% endif %}"
+                                                data-dispatched-total="{{ sale.dispatched_total|floatformat:'2' }}"
+                                                data-refund-amount="{{ sale.calculated_refund_amount|floatformat:'2' }}">Refund</button>
+                                        {% endif %}
+                                    {% endif %}
+                                {% endif %}
+                            {% elif role_name == 'SHOP_MANAGER' and request.user.tenant.use_strict_sales_workflow %}
+                                {% if sale.status == 'PENDING_DISPATCH' or sale.status == 'PARTIALLY_DISPATCHED' %}
+                                    {% if sale.has_approved_pending_payout %}
+                                    <button type="button" 
+                                            class="btn btn-sm btn-info text-dark open-dispatch-modal me-1 rounded-pill px-3"
+                                            data-sale-id="{{ sale.id }}"
+                                            data-sale-number="{{ sale.sale_number }}"
+                                            data-bs-toggle="tooltip" title="Refund approved by Accountant; awaiting cashier disbursement">
+                                        <i class="bi bi-cash-stack me-1"></i>Awaiting Payout
+                                    </button>
+                                    {% elif sale.has_pending_refund %}
+                                    <button type="button" 
+                                            class="btn btn-sm btn-warning text-dark open-dispatch-modal me-1 rounded-pill px-3"
+                                            data-sale-id="{{ sale.id }}"
+                                            data-sale-number="{{ sale.sale_number }}"
+                                            data-bs-toggle="tooltip" title="Refund or Halt awaiting Accountant approval">
+                                        <i class="bi bi-clock-history me-1"></i>Pending Approval
+                                    </button>
+                                    {% else %}
+                                    <button type="button" 
+                                            class="btn btn-sm btn-success open-dispatch-modal me-1 rounded-pill px-3"
+                                            data-sale-id="{{ sale.id }}"
+                                            data-sale-number="{{ sale.sale_number }}">
+                                        <i class="bi bi-box-seam me-1"></i>Dispatch/ Halt
+                                    </button>
+                                    {% endif %}
+                                {% elif sale.can_be_resumed %}
+                                    <button class="btn btn-sm btn-outline-success me-1 inline-resume-btn" 
+                                            data-sale-id="{{ sale.id }}" 
+                                            data-sale-number="{{ sale.sale_number }}"
+                                            data-bs-toggle="tooltip" 
+                                            title="Resume dispatch if halted by mistake">
+                                        <i class="bi bi-play-circle me-1"></i>Resume
+                                    </button>
+                                {% elif sale.is_dispatched %}
+                                    <a href="{% url 'sales:sale_waybill' sale.pk %}" class="btn btn-sm btn-outline-secondary me-1"
+                                        target="_blank" data-bs-toggle="tooltip" title="View Waybill">
+                                        <i class="bi bi-file-earmark-text"></i>
+                                    </a>
+                                {% endif %}
+                            {% endif %}
+                            {% if sale.status == 'PENDING' %}
+                            <a href="{% url 'sales:sale_receipt' sale.pk %}?invoice=1" class="btn btn-sm btn-outline-info"
+                                data-bs-toggle="tooltip" title="Print Invoice">
+                                <i class="bi bi-file-earmark-spreadsheet"></i>
+                            </a>
+                            {% else %}
+                            <a href="{% url 'sales:sale_receipt' sale.pk %}" class="btn btn-sm btn-outline-secondary"
+                                data-bs-toggle="tooltip" title="Print Receipt">
                                 <i class="bi bi-receipt"></i>
                             </a>
+                            {% endif %}
                         </td>
                     </tr>
                     {% endfor %}
@@ -195,7 +638,28 @@
                 <div id="saleDetailContent" style="display:none;"></div>
             </div>
             <div class="modal-footer">
-                <a href="#" class="btn btn-outline-info" id="saleDetailPrintBtn" target="_blank">
+                {% if role_name == 'SHOP_MANAGER' and request.user.tenant.use_strict_sales_workflow %}
+                <button type="button" class="btn btn-success" id="saleDetailDispatchBtn" style="display: none;"
+                    data-bs-toggle="modal" data-bs-target="#partialDispatchModal">
+                    <i class="bi bi-send me-1"></i>Dispatch/ Halt
+                </button>
+                {% endif %}
+                {% if role_name == 'SHOP_CASHIER' %}
+                <button type="button" class="btn btn-success" id="saleDetailPayBtn" style="display: none;">
+                    <i class="bi bi-credit-card me-1"></i>Pay Invoice
+                </button>
+                {% endif %}
+                {% if request.user.tenant.enable_refunds %}
+                    {% if role_name == 'SHOP_CASHIER' or not request.user.tenant.use_strict_sales_workflow and role_name == 'SHOP_MANAGER' %}
+                    <button type="button" class="btn btn-warning text-dark" id="saleDetailRefundBtn" style="display: none;">
+                        <i class="bi bi-arrow-counterclockwise me-1"></i>Request Refund
+                    </button>
+                    {% endif %}
+                {% endif %}
+                <button type="button" class="btn btn-outline-success" id="saleDetailResumeBtn" style="display: none;">
+                    <i class="bi bi-play-circle me-1"></i>Resume Dispatch
+                </button>
+                <a href="#" class="btn btn-outline-info" id="saleDetailPrintBtn">
                     <i class="bi bi-printer me-1"></i>Print Receipt
                 </a>
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
@@ -203,9 +667,256 @@
         </div>
     </div>
 </div>
+
+{% if role_name in 'SHOP_MANAGER,ADMIN' and request.user.tenant.use_strict_sales_workflow %}
+{% include 'sales/partials/partial_dispatch_modal.html' %}
+{% endif %}
+
+<!-- Payment Modal -->
+{% if role_name == 'SHOP_CASHIER' %}
+<div class="modal fade" id="payInvoiceModal" tabindex="-1" aria-labelledby="payInvoiceModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title fw-bold text-success" id="payInvoiceModalLabel">
+                    <i class="bi bi-credit-card-fill me-2"></i>Receive Payment
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="bg-light rounded-3 p-3 mb-3 d-flex justify-content-between align-items-center">
+                    <div>
+                        <span class="text-muted small">Invoice #</span>
+                        <h5 class="fw-bold mb-0 text-dark" id="modalInvoiceNumber">-</h5>
+                    </div>
+                    <div class="text-end">
+                        <span class="text-muted small">Total Due</span>
+                        <h4 class="fw-bold mb-0 text-success" id="modalTotalDue">-</h4>
+                    </div>
+                </div>
+
+                <form id="payInvoiceForm">
+                    {% csrf_token %}
+                    <input type="hidden" id="modalInvoiceId">
+                    
+                    <div class="mb-3">
+                        <label for="paymentMethodSelect" class="form-label fw-bold">Payment Method</label>
+                        <select class="form-select rounded-3" id="paymentMethodSelect" required>
+                            <option value="CASH" selected>Cash</option>
+                            <option value="ECASH">E-Cash</option>
+                            <option value="MOMO">Local Momo</option>
+                            <option value="CREDIT">Credit</option>
+                            <option value="MIXED">Mixed</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3 d-none" id="ecashProviderContainer">
+                        <label for="ecashProviderSelect" class="form-label fw-bold">E-Cash Provider</label>
+                        <select class="form-select rounded-3" id="ecashProviderSelect">
+                            {% for provider in available_providers %}
+                                <option value="{{ provider.id }}" data-type="{{ provider.checkout_type }}">{{ provider.name }}</option>
+                            {% empty %}
+                                <option value="" disabled>No providers configured</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="amountPaidInput" class="form-label fw-bold">Amount Paid</label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-light fw-bold">{{ current_tenant.currency_symbol|default:"$" }}</span>
+                            <input type="number" step="0.01" class="form-control rounded-3" id="amountPaidInput" placeholder="0.00" required>
+                        </div>
+                        <div class="form-text text-danger d-none" id="amountError">Amount paid must be at least total due unless it's a credit sale.</div>
+                    </div>
+
+                    <!-- Digital Ref (Momo / E-cash) -->
+                    <div class="mb-3 d-none" id="digitalRefContainer">
+                        <label for="paystackReferenceInput" class="form-label fw-bold">Transaction Reference</label>
+                        <input type="text" class="form-control rounded-3" id="paystackReferenceInput" placeholder="Enter reference ID (if applicable)">
+                    </div>
+
+                    <!-- Change Calculation Display -->
+                    <div class="bg-success-light rounded-3 p-3 mb-3 d-flex justify-content-between align-items-center d-none" id="changeDisplayContainer">
+                        <span class="fw-bold text-success">Change to Return</span>
+                        <h4 class="fw-bold mb-0 text-success" id="modalChangeValue">{{ current_tenant.currency_symbol|default:"$" }}0.00</h4>
+                    </div>
+
+                    <div class="d-grid">
+                        <button type="submit" class="btn btn-success btn-lg rounded-pill fw-bold py-2" id="submitPaymentBtn">
+                            <i class="bi bi-check-circle me-2"></i>Complete Payment
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- Sale Refund Request Modal -->
+<div class="modal fade" id="saleRefundModal" tabindex="-1" aria-labelledby="saleRefundModalLabel" aria-hidden="true" style="z-index: 1065;">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-0 pb-0 bg-danger bg-opacity-10">
+                <h5 class="modal-title fw-bold text-danger" id="saleRefundModalLabel">
+                    <i class="bi bi-arrow-counterclockwise me-2"></i>Request Sale Refund
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="d-flex align-items-center justify-content-between mb-3 p-2 bg-light rounded-3">
+                    <div>
+                        <span class="text-muted small d-block">Sale Invoice:</span>
+                        <span class="fw-bold font-monospace text-dark fs-6" id="saleRefundModalNumber">-</span>
+                    </div>
+                    <div class="text-end">
+                        <span class="text-muted small d-block">Customer:</span>
+                        <span class="fw-semibold text-dark small" id="saleRefundModalCustomer">-</span>
+                    </div>
+                </div>
+
+                <!-- Refund Scope Selection (shown when sale has dispatched items) -->
+                <div id="saleRefundTypeSelection" class="mb-3 d-none">
+                    <label class="form-label small fw-bold text-muted text-uppercase mb-2">Refund Scope</label>
+                    <div class="btn-group w-100" role="group">
+                        <input type="radio" class="btn-check" name="saleRefundScopeRadio" id="saleRefundScopeFull" value="FULL" checked autocomplete="off">
+                        <label class="btn btn-outline-danger btn-sm py-2 fw-semibold" for="saleRefundScopeFull">
+                            <i class="bi bi-arrow-repeat me-1"></i>Full Refund
+                        </label>
+                        <input type="radio" class="btn-check" name="saleRefundScopeRadio" id="saleRefundScopeItems" value="ITEMS" autocomplete="off">
+                        <label class="btn btn-outline-danger btn-sm py-2 fw-semibold" for="saleRefundScopeItems">
+                            <i class="bi bi-box-arrow-in-left me-1"></i>Return Specific Items
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Items Return Selection Table (shown when Return Specific Items is active) -->
+                <div id="saleRefundItemsReturnBox" class="mb-3 d-none border rounded-3 p-2 bg-light">
+                    <div class="d-flex justify-content-between align-items-center mb-2 px-1">
+                        <span class="small fw-bold text-dark"><i class="bi bi-boxes me-1 text-danger"></i>Items Being Returned:</span>
+                        <span class="badge bg-secondary" id="saleRefundDispatchedItemsCount">0 items</span>
+                    </div>
+                    <div class="table-responsive" style="max-height: 220px;">
+                        <table class="table table-sm table-borderless align-middle mb-0 bg-white rounded border">
+                            <thead class="table-light small">
+                                <tr>
+                                    <th>Product</th>
+                                    <th class="text-center" style="width: 70px;">Disp.</th>
+                                    <th class="text-center" style="width: 85px;">Return</th>
+                                    <th class="text-end" style="width: 85px;">Refund</th>
+                                </tr>
+                            </thead>
+                            <tbody id="saleRefundItemsReturnTbody" class="small"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Refund Amount Summary Card -->
+                <div class="card border-0 mb-3" id="saleRefundAmountCard" style="background-color: #fff5f5; border: 1px solid #fecaca !important; border-radius: 12px;">
+                    <div class="card-body p-3">
+                        <div class="d-flex align-items-center justify-content-between mb-1">
+                            <span class="text-uppercase small fw-bold text-danger" id="saleRefundTypeBadge">
+                                <i class="bi bi-cash-coin me-1"></i>Refund Amount Due
+                            </span>
+                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1" id="saleRefundMethodBadge">Cash</span>
+                        </div>
+                        
+                        <div class="d-flex align-items-baseline justify-content-between my-2">
+                            <span class="text-muted small fw-medium">Total To Be Refunded:</span>
+                            <span class="fs-3 fw-bold text-danger font-monospace" id="saleRefundModalAmountDisplay">{{ current_tenant.currency_symbol }}0.00</span>
+                        </div>
+
+                        <!-- Partial Dispatch Breakdown (shown if partial halt) -->
+                        <div id="saleRefundPartialHaltBreakdown" class="border-top pt-2 mt-2 small d-none" style="border-color: #fecaca !important;">
+                            <div class="d-flex justify-content-between text-muted mb-1">
+                                <span>Original Paid Amount:</span>
+                                <span class="fw-medium font-monospace text-dark" id="saleRefundOriginalPaid">{{ current_tenant.currency_symbol }}0.00</span>
+                            </div>
+                            <div class="d-flex justify-content-between text-muted mb-1">
+                                <span>Dispatched Goods Value (Kept):</span>
+                                <span class="fw-medium font-monospace text-dark" id="saleRefundDispatchedValue">{{ current_tenant.currency_symbol }}0.00</span>
+                            </div>
+                            <div class="d-flex justify-content-between text-danger fw-semibold pt-1">
+                                <span><i class="bi bi-info-circle me-1"></i>Undispatched Excess Refund:</span>
+                                <span class="font-monospace" id="saleRefundUndispatchedDue">{{ current_tenant.currency_symbol }}0.00</span>
+                            </div>
+                            <div id="saleRefundUndispatchedItemsList" class="mt-2 pt-2 border-top border-danger border-opacity-25 d-none">
+                                <div class="text-muted small fw-bold mb-1"><i class="bi bi-box-seam me-1"></i>Undispatched Items Being Refunded:</div>
+                                <div id="saleRefundUndispatchedItemsBody" class="small ps-1"></div>
+                            </div>
+                        </div>
+
+                        <!-- Credit Sale Debt Reduction Notice (shown if 0 paid on credit) -->
+                        <div id="saleRefundCreditNotice" class="border-top pt-2 mt-2 small text-muted d-none" style="border-color: #fecaca !important;">
+                            <div class="d-flex justify-content-between text-warning-emphasis">
+                                <span><i class="bi bi-person-badge me-1"></i>Customer Debt Reduction:</span>
+                                <span class="fw-bold font-monospace" id="saleRefundDebtReduction">{{ current_tenant.currency_symbol }}0.00</span>
+                            </div>
+                            <div class="text-muted small mt-1">This credit sale has zero cash collected; customer balance will be credited.</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label for="saleRefundReasonInput" class="form-label fw-semibold">
+                        Reason for Refund <span class="text-danger">*</span>
+                    </label>
+                    <textarea class="form-control" id="saleRefundReasonInput" rows="3" 
+                              placeholder="Enter reason for requesting this refund..." required></textarea>
+                    <div class="invalid-feedback" id="saleRefundReasonFeedback" style="display:none;">
+                        A reason is required to process a refund request.
+                    </div>
+                </div>
+                <div id="saleRefundErrorAlert" class="alert alert-danger py-2 small mb-0 d-none"></div>
+            </div>
+            <div class="modal-footer border-0 gap-2">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-danger fw-bold" id="confirmSaleRefundBtn">
+                    <i class="bi bi-send me-1"></i><span id="confirmSaleRefundBtnText">Submit Refund Request</span>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Resume Sale Dispatch Modal -->
+<div class="modal fade" id="saleResumeModal" tabindex="-1" aria-labelledby="saleResumeModalLabel" aria-hidden="true" style="z-index: 1065;">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title fw-bold text-success" id="saleResumeModalLabel">
+                    <i class="bi bi-play-circle-fill me-2"></i>Resume Sale Dispatch
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="saleResumeId">
+                <div class="alert alert-info py-2 small mb-3">
+                    <i class="bi bi-info-circle me-1"></i>
+                    Resuming this transaction will return it to <strong>Pending Dispatch</strong> and restore original line items so the Shop Manager can continue dispatching goods.
+                </div>
+                <p class="mb-2">Are you sure you want to resume dispatch for sale <strong id="saleResumeModalNumber" class="font-monospace text-primary"></strong>?</p>
+                <div class="mb-3">
+                    <label for="saleResumeReasonInput" class="form-label small text-muted">Reason for Resuming (Optional)</label>
+                    <input type="text" class="form-control" id="saleResumeReasonInput" placeholder="e.g., Shop Manager halted by mistake">
+                </div>
+                <div id="saleResumeErrorAlert" class="alert alert-danger py-2 small mb-0 d-none"></div>
+            </div>
+            <div class="modal-footer border-0 gap-2">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-success fw-bold" id="confirmSaleResumeBtn">
+                    <i class="bi bi-play-circle me-1"></i><span id="confirmSaleResumeBtnText">Confirm Resume</span>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block extra_js %}
+<script src="https://js.paystack.co/v1/inline.js"></script>
+<script src="{% static 'js/partial_dispatch.js' %}"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     const modal = new bootstrap.Modal(document.getElementById('saleDetailModal'));
@@ -234,6 +945,122 @@ document.addEventListener('DOMContentLoaded', function() {
                 .then(function(response) { return response.json(); })
                 .then(function(data) {
                     renderSaleDetail(data);
+                    
+                    const dispatchBtn = document.getElementById('saleDetailDispatchBtn');
+                    if (dispatchBtn) {
+                        if (data.status_code === 'PENDING_DISPATCH' || data.status_code === 'PARTIALLY_DISPATCHED' || (data.status_code === 'COMPLETED' && !data.is_dispatched)) {
+                            dispatchBtn.style.display = 'inline-block';
+                            dispatchBtn.dataset.saleId = saleId;
+                            dispatchBtn.dataset.saleNumber = data.sale_number;
+                            _dispatchSaleItems = data.items;  // store for modal
+                            window._dispatchHistory = data.dispatch_history;
+                            window._allowPartialDispatch = data.allow_partial_dispatch !== false;
+                            window._saleHasPendingRefund = data.has_pending_refund;
+                            window._salePendingRefundInfo = data.pending_refund_info;
+                            window._saleHasApprovedPendingPayout = data.has_approved_pending_payout;
+                            window._saleApprovedRefundInfo = data.approved_refund_info;
+                            window._saleIsHalted = data.is_halted;
+
+                            if (data.has_approved_pending_payout) {
+                                dispatchBtn.classList.replace('btn-success', 'btn-info');
+                                dispatchBtn.classList.replace('btn-warning', 'btn-info');
+                                dispatchBtn.classList.add('text-dark');
+                                dispatchBtn.innerHTML = '<i class="bi bi-cash-stack me-1"></i>Dispatch (Awaiting Payout)';
+                            } else if (data.has_pending_refund) {
+                                dispatchBtn.classList.replace('btn-success', 'btn-warning');
+                                dispatchBtn.classList.replace('btn-info', 'btn-warning');
+                                dispatchBtn.classList.add('text-dark');
+                                dispatchBtn.innerHTML = '<i class="bi bi-clock-history me-1"></i>Dispatch (Pending Approval)';
+                            } else {
+                                dispatchBtn.classList.replace('btn-warning', 'btn-success');
+                                dispatchBtn.classList.replace('btn-info', 'btn-success');
+                                dispatchBtn.classList.remove('text-dark');
+                                dispatchBtn.innerHTML = '<i class="bi bi-send me-1"></i>Dispatch/ Halt';
+                            }
+                        } else {
+                            dispatchBtn.style.display = 'none';
+                        }
+                    }
+                    
+                    const payBtn = document.getElementById('saleDetailPayBtn');
+                    if (payBtn) {
+                        if (data.status_code === 'PENDING') {
+                            payBtn.style.display = 'inline-block';
+                            payBtn.dataset.saleId = saleId;
+                            payBtn.dataset.saleNumber = data.sale_number;
+                            payBtn.dataset.saleTotal = data.total;
+                            payBtn.dataset.hasCustomer = data.has_registered_customer ? 'true' : 'false';
+                            payBtn.dataset.disallowMomo = data.disallow_manual_momo_amount ? 'true' : 'false';
+                        } else {
+                            payBtn.style.display = 'none';
+                        }
+                    }
+                    
+                    const refundBtn = document.getElementById('saleDetailRefundBtn');
+                    if (refundBtn) {
+                        if (data.has_approved_pending_payout) {
+                            refundBtn.style.display = 'inline-block';
+                            refundBtn.disabled = true;
+                            refundBtn.className = 'btn btn-info text-dark';
+                            refundBtn.innerHTML = '<i class="bi bi-cash-stack me-1"></i>Refund Approved (Awaiting Payout)';
+                        } else if (data.has_pending_refund) {
+                            refundBtn.style.display = 'inline-block';
+                            refundBtn.disabled = true;
+                            refundBtn.className = 'btn btn-secondary';
+                            refundBtn.innerHTML = '<i class="bi bi-clock-history me-1"></i>Refund Pending Approval';
+                        } else if (data.status_code === 'PENDING_DISPATCH' || data.status_code === 'PARTIALLY_DISPATCHED') {
+                            if (data.is_halted) {
+                                refundBtn.style.display = 'inline-block';
+                                refundBtn.disabled = false;
+                                refundBtn.className = 'btn btn-warning text-dark';
+                                refundBtn.innerHTML = '<i class="bi bi-arrow-counterclockwise me-1"></i>Request Refund';
+                                refundBtn.dataset.saleId = saleId;
+                                refundBtn.dataset.saleNumber = data.sale_number;
+                                refundBtn.dataset.total = data.total;
+                                refundBtn.dataset.amountPaid = data.amount_paid;
+                                refundBtn.dataset.paymentMethod = data.payment_method_code;
+                                refundBtn.dataset.paymentDisplay = data.payment_method;
+                                refundBtn.dataset.customer = data.customer || 'Walk-in Customer';
+                                refundBtn.dataset.isPartialHalt = (data.is_partially_dispatched || data.calculated_is_partial_halt) ? 'true' : 'false';
+                                refundBtn.dataset.refundAmount = data.calculated_refund_amount || data.amount_paid;
+                                refundBtn.dataset.dispatchedTotal = data.dispatched_total || '0.00';
+                            } else {
+                                refundBtn.style.display = 'inline-block';
+                                refundBtn.disabled = true;
+                                refundBtn.className = 'btn btn-secondary';
+                                refundBtn.innerHTML = '<i class="bi bi-box-seam me-1"></i>Halt Dispatch Required';
+                            }
+                        } else if (data.status_code === 'COMPLETED') {
+                            refundBtn.style.display = 'inline-block';
+                            refundBtn.disabled = false;
+                            refundBtn.className = 'btn btn-warning text-dark';
+                            refundBtn.innerHTML = '<i class="bi bi-arrow-counterclockwise me-1"></i>Request Refund';
+                            refundBtn.dataset.saleId = saleId;
+                            refundBtn.dataset.saleNumber = data.sale_number;
+                            refundBtn.dataset.total = data.total;
+                            refundBtn.dataset.amountPaid = data.amount_paid;
+                            refundBtn.dataset.paymentMethod = data.payment_method_code;
+                            refundBtn.dataset.paymentDisplay = data.payment_method;
+                            refundBtn.dataset.customer = data.customer || 'Walk-in Customer';
+                            refundBtn.dataset.isPartialHalt = data.calculated_is_partial_halt ? 'true' : 'false';
+                            refundBtn.dataset.refundAmount = data.calculated_refund_amount || data.amount_paid;
+                            refundBtn.dataset.dispatchedTotal = data.dispatched_total || '0.00';
+                        } else {
+                            refundBtn.style.display = 'none';
+                        }
+                    }
+                    
+                    const resumeBtn = document.getElementById('saleDetailResumeBtn');
+                    if (resumeBtn) {
+                        if (data.can_be_resumed) {
+                            resumeBtn.style.display = 'inline-block';
+                            resumeBtn.dataset.saleId = saleId;
+                            resumeBtn.dataset.saleNumber = data.sale_number;
+                        } else {
+                            resumeBtn.style.display = 'none';
+                        }
+                    }
+                    
                     loadingEl.style.display = 'none';
                     contentEl.style.display = 'block';
                 })
@@ -248,8 +1075,12 @@ document.addEventListener('DOMContentLoaded', function() {
     function getStatusBadge(statusCode, statusDisplay) {
         const colors = {
             'COMPLETED': 'success',
+            'PARTIALLY_DISPATCHED': 'info text-dark',
+            'PENDING_DISPATCH': 'warning text-dark',
             'VOIDED': 'danger',
-            'PENDING': 'warning',
+            'REFUNDED': 'secondary',
+            'HELD': 'warning text-dark',
+            'PENDING': 'primary',
         };
         const color = colors[statusCode] || 'secondary';
         return '<span class="badge bg-' + color + '">' + statusDisplay + '</span>';
@@ -268,6 +1099,11 @@ document.addEventListener('DOMContentLoaded', function() {
     function renderSaleDetail(data) {
         let html = '';
 
+        const isRefundingState = Boolean(data.is_refunding || data.is_halted || data.has_pending_refund || data.has_approved_pending_payout || data.status_code === 'REFUNDED');
+        const isPartialReturn = Boolean(data.is_partial_return);
+        const isPartialHalt = Boolean(data.is_partial_halt && !isPartialReturn);
+        const isFullRefund = Boolean(data.is_full_refund || (isRefundingState && !isPartialHalt && !isPartialReturn));
+
         // Header info
         html += '<div class="row mb-3">';
         html += '<div class="col-sm-6">';
@@ -279,6 +1115,99 @@ document.addEventListener('DOMContentLoaded', function() {
         html += '<p class="mb-2">' + getStatusBadge(data.status_code, data.status) + '</p>';
         html += '</div>';
         html += '</div>';
+
+        if (data.has_approved_pending_payout) {
+            const rInfo = data.approved_refund_info || {};
+            const rType = isPartialReturn ? 'Sale Return' : (rInfo.is_partial_halt ? 'Halt & Settle' : 'Full Refund');
+            const rNum = rInfo.refund_number ? `(${rInfo.refund_number})` : '';
+            const refundAmt = parseFloat(rInfo.refund_amount || 0);
+            let origPaid = parseFloat(rInfo.effective_amount_paid || data.amount_paid || 0);
+            const dispTotal = parseFloat(rInfo.dispatched_total || 0);
+            if (rInfo.is_partial_halt && (dispTotal + refundAmt) > origPaid) {
+                origPaid = dispTotal + refundAmt;
+            }
+            html += `<div class="alert alert-info py-2 mb-3 border border-info rounded-3">
+                <div class="d-flex align-items-center justify-content-between mb-1">
+                    <div class="fw-bold text-dark"><i class="bi bi-cash-stack text-info me-2 fs-5"></i>${rType} Approved (Awaiting Payout)</div>
+                    <span class="badge bg-info text-dark border border-info">Awaiting Payout</span>
+                </div>
+                <div class="small text-muted mb-2">Request ${rNum} has been approved by the Accountant and is awaiting disbursement by the Cashier.</div>
+                ${isPartialReturn ? `
+                <div class="p-2 rounded bg-white bg-opacity-75 border small mb-2">
+                    <div class="d-flex justify-content-between text-muted mb-1"><span>Original Amount Paid:</span><span class="fw-medium text-dark">${currencySymbol}${origPaid.toFixed(2)}</span></div>
+                    <div class="d-flex justify-content-between text-muted mb-1"><span>Retained Goods Value (Kept):</span><span class="fw-medium text-dark">${currencySymbol}${dispTotal.toFixed(2)}</span></div>
+                    <div class="d-flex justify-content-between border-top pt-1 fw-bold text-dark"><span>Return Refund Due:</span><span class="text-success fs-6">${currencySymbol}${refundAmt.toFixed(2)}</span></div>
+                </div>` : (rInfo.is_partial_halt ? `
+                <div class="p-2 rounded bg-white bg-opacity-75 border small mb-2">
+                    <div class="d-flex justify-content-between text-muted mb-1"><span>Original Amount Paid:</span><span class="fw-medium text-dark">${currencySymbol}${origPaid.toFixed(2)}</span></div>
+                    <div class="d-flex justify-content-between text-muted mb-1"><span>Dispatched Goods Value (Kept):</span><span class="fw-medium text-dark">${currencySymbol}${dispTotal.toFixed(2)}</span></div>
+                    <div class="d-flex justify-content-between border-top pt-1 fw-bold text-dark"><span>Undispatched Excess Refund Due:</span><span class="text-success fs-6">${currencySymbol}${refundAmt.toFixed(2)}</span></div>
+                </div>` : `
+                <div class="p-2 rounded bg-white bg-opacity-75 border small mb-2">
+                    <div class="d-flex justify-content-between text-muted mb-1"><span>Original Amount Paid:</span><span class="fw-medium text-dark">${currencySymbol}${origPaid.toFixed(2)}</span></div>
+                    <div class="d-flex justify-content-between text-muted mb-1"><span>Goods Value Returned:</span><span class="fw-medium text-danger">-${currencySymbol}${origPaid.toFixed(2)}</span></div>
+                    <div class="d-flex justify-content-between border-top pt-1 fw-bold text-dark"><span>Full Refund Due:</span><span class="text-success fs-6">${currencySymbol}${refundAmt.toFixed(2)}</span></div>
+                </div>`)}
+            </div>`;
+        } else if (data.has_pending_refund) {
+            const rInfo = data.pending_refund_info || {};
+            const rType = isPartialReturn ? 'Sale Return' : (rInfo.is_partial_halt ? 'Halt & Settle' : 'Full Refund');
+            const rNum = rInfo.refund_number ? `(${rInfo.refund_number})` : '';
+            const refundAmt = parseFloat(rInfo.refund_amount || 0);
+            let origPaid = parseFloat(rInfo.effective_amount_paid || data.amount_paid || 0);
+            const dispTotal = parseFloat(rInfo.dispatched_total || 0);
+            if (rInfo.is_partial_halt && (dispTotal + refundAmt) > origPaid) {
+                origPaid = dispTotal + refundAmt;
+            }
+            html += `<div class="alert alert-warning py-2 mb-3 border border-warning rounded-3">
+                <div class="d-flex align-items-center justify-content-between mb-1">
+                    <div class="fw-bold text-dark"><i class="bi bi-clock-history text-warning me-2 fs-5"></i>${rType} Request Pending Approval</div>
+                    <span class="badge bg-warning text-dark border border-warning">Pending Approval</span>
+                </div>
+                <div class="small text-muted mb-2">Request ${rNum} is currently awaiting review by the Accountant.</div>
+                ${isPartialReturn ? `
+                <div class="p-2 rounded bg-white bg-opacity-75 border small mb-2">
+                    <div class="d-flex justify-content-between text-muted mb-1"><span>Original Amount Paid:</span><span class="fw-medium text-dark">${currencySymbol}${origPaid.toFixed(2)}</span></div>
+                    <div class="d-flex justify-content-between text-muted mb-1"><span>Retained Goods Value (Kept):</span><span class="fw-medium text-dark">${currencySymbol}${dispTotal.toFixed(2)}</span></div>
+                    <div class="d-flex justify-content-between border-top pt-1 fw-bold text-dark"><span>Return Refund Due:</span><span class="text-success fs-6">${currencySymbol}${refundAmt.toFixed(2)}</span></div>
+                </div>` : (rInfo.is_partial_halt ? `
+                <div class="p-2 rounded bg-white bg-opacity-75 border small mb-2">
+                    <div class="d-flex justify-content-between text-muted mb-1"><span>Original Amount Paid:</span><span class="fw-medium text-dark">${currencySymbol}${origPaid.toFixed(2)}</span></div>
+                    <div class="d-flex justify-content-between text-muted mb-1"><span>Dispatched Goods Value (Kept):</span><span class="fw-medium text-dark">${currencySymbol}${dispTotal.toFixed(2)}</span></div>
+                    <div class="d-flex justify-content-between border-top pt-1 fw-bold text-dark"><span>Undispatched Excess Refund Due:</span><span class="text-success fs-6">${currencySymbol}${refundAmt.toFixed(2)}</span></div>
+                </div>` : `
+                <div class="p-2 rounded bg-white bg-opacity-75 border small mb-2">
+                    <div class="d-flex justify-content-between text-muted mb-1"><span>Original Amount Paid:</span><span class="fw-medium text-dark">${currencySymbol}${origPaid.toFixed(2)}</span></div>
+                    <div class="d-flex justify-content-between text-muted mb-1"><span>Goods Value Returned:</span><span class="fw-medium text-danger">-${currencySymbol}${origPaid.toFixed(2)}</span></div>
+                    <div class="d-flex justify-content-between border-top pt-1 fw-bold text-dark"><span>Full Refund Due:</span><span class="text-success fs-6">${currencySymbol}${refundAmt.toFixed(2)}</span></div>
+                </div>`)}
+            </div>`;
+        } else if (data.is_halted || data.calculated_is_partial_halt) {
+            const refundAmt = parseFloat(data.calculated_refund_amount || 0);
+            const origPaid = parseFloat(data.amount_paid || 0);
+            let dispTotal = parseFloat(data.dispatched_total || 0);
+            if (dispTotal <= 0 && data.total && origPaid > refundAmt && parseFloat(data.total) < origPaid) {
+                dispTotal = parseFloat(data.total);
+            }
+            if (dispTotal <= 0 && origPaid > refundAmt) {
+                dispTotal = origPaid - refundAmt;
+            }
+            if ((data.is_halted || data.calculated_is_partial_halt) && (dispTotal + refundAmt) > origPaid) {
+                origPaid = dispTotal + refundAmt;
+            }
+            html += `<div class="alert alert-warning py-2 mb-3 border border-warning rounded-3">
+                <div class="d-flex align-items-center justify-content-between mb-1">
+                    <div class="fw-bold text-dark"><i class="bi bi-pause-circle text-warning me-2 fs-5"></i>Dispatch Halted by Shop Manager</div>
+                    <span class="badge bg-warning text-dark">Halted</span>
+                </div>
+                <div class="small text-muted mb-2">This transaction was halted. Cashier can request a refund or resume the transaction if halted by mistake.</div>
+                <div class="p-2 rounded bg-white bg-opacity-75 border small">
+                    <div class="d-flex justify-content-between text-muted mb-1"><span>Original Amount Paid:</span><span class="fw-medium text-dark">${currencySymbol}${origPaid.toFixed(2)}</span></div>
+                    <div class="d-flex justify-content-between text-muted mb-1"><span>Dispatched Goods Value (Kept):</span><span class="fw-medium text-dark">${currencySymbol}${dispTotal.toFixed(2)}</span></div>
+                    <div class="d-flex justify-content-between border-top pt-1 fw-bold text-dark"><span>Undispatched Excess Refund Due:</span><span class="text-success fs-6">${currencySymbol}${refundAmt.toFixed(2)}</span></div>
+                </div>
+            </div>`;
+        }
 
         // Details row
         html += '<div class="row mb-3 py-2 bg-light rounded">';
@@ -305,17 +1234,62 @@ document.addEventListener('DOMContentLoaded', function() {
         if (data.customer) {
             html += '<div class="col-sm-6">';
             html += '<small class="text-muted d-block">Customer</small>';
-            html += '<span class="fw-medium">' + data.customer + '</span>';
+            let customerHtml = data.customer;
+            if (data.customer_id) {
+                customerHtml = '<a href="/customers/' + data.customer_id + '/" class="text-decoration-none fw-bold">' + data.customer + '</a>';
+            }
+            html += '<span class="fw-medium">' + customerHtml + '</span>';
+            if (data.customer_phone) {
+                html += '<br><small class="text-muted"><i class="bi bi-telephone me-1"></i>' + data.customer_phone + '</small>';
+            }
             html += '</div>';
         }
         html += '</div>';
 
+        // E-Cash Metadata
+        if (data.ecash_metadata) {
+            html += '<div class="row mb-3 mt-2 mx-0 p-2 bg-light border-start border-4 border-info rounded">';
+            html += '<div class="col-12">';
+            html += '<small class="text-info fw-bold d-block mb-1"><i class="bi bi-info-circle me-1"></i>E-Cash Info</small>';
+            
+            if (data.ecash_metadata.customer) {
+                if (data.ecash_metadata.customer.phone) {
+                    html += '<span class="d-inline-block me-3"><small class="text-muted">Phone:</small> ' + data.ecash_metadata.customer.phone + '</span>';
+                }
+                if (data.ecash_metadata.customer.email) {
+                    html += '<span class="d-inline-block me-3"><small class="text-muted">Email:</small> ' + data.ecash_metadata.customer.email + '</span>';
+                }
+            }
+            if (data.ecash_metadata.authorization) {
+                if (data.ecash_metadata.authorization.channel) {
+                    html += '<span class="d-inline-block me-3"><small class="text-muted">Channel:</small> <span class="badge bg-secondary">' + data.ecash_metadata.authorization.channel.toUpperCase() + '</span></span>';
+                }
+                if (data.ecash_metadata.authorization.bank) {
+                    html += '<span class="d-inline-block me-3"><small class="text-muted">Bank:</small> ' + data.ecash_metadata.authorization.bank + '</span>';
+                }
+            }
+            html += '</div></div>';
+        }
+
         // Items table
+        const fmtM = (v) => Number(parseFloat(v) || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        const showDispatchCols = data.is_partially_dispatched || data.is_halted || data.status_code === 'PENDING_DISPATCH' || data.items.some(i => parseFloat(i.dispatched_quantity || 0) > 0) || isRefundingState;
         html += '<h6 class="border-bottom pb-2 mb-0">Items</h6>';
         html += '<div class="table-responsive">';
         html += '<table class="table table-sm mb-0">';
         html += '<thead class="table-light"><tr>';
-        html += '<th>Product</th><th class="text-center">Qty</th>';
+        html += '<th>Product</th><th class="text-center">Ordered</th>';
+        if (showDispatchCols) {
+            if (isFullRefund) {
+                html += '<th class="text-center text-primary">Dispatched</th><th class="text-center text-danger">Returned (Refund)</th>';
+            } else if (isPartialReturn) {
+                html += '<th class="text-center text-primary">Dispatched</th><th class="text-center text-danger">Returned</th><th class="text-center text-success">Kept</th>';
+            } else if (isPartialHalt) {
+                html += '<th class="text-center text-success">Dispatched (Kept)</th><th class="text-center text-danger">Undispatched (Refund)</th>';
+            } else {
+                html += '<th class="text-center">Dispatched</th><th class="text-center">Remaining</th>';
+            }
+        }
         html += '<th class="text-end">Price</th><th class="text-end">Total</th>';
         html += '</tr></thead><tbody>';
 
@@ -323,48 +1297,946 @@ document.addEventListener('DOMContentLoaded', function() {
             html += '<tr>';
             html += '<td>' + item.product_name + '<br><small class="text-muted">' + item.sku + '</small></td>';
             html += '<td class="text-center">' + parseFloat(item.quantity) + '</td>';
-            html += '<td class="text-end">' + currencySymbol + parseFloat(item.unit_price).toFixed(2) + '</td>';
-            html += '<td class="text-end">' + currencySymbol + parseFloat(item.total).toFixed(2) + '</td>';
+            if (showDispatchCols) {
+                const dispQty = parseFloat(item.dispatched_quantity || 0);
+                const remQty = parseFloat(item.remaining_quantity || 0);
+                const retQty = parseFloat(item.returned_quantity || 0);
+                const keptQty = parseFloat(item.retained_quantity != null ? item.retained_quantity : (dispQty - retQty));
+                const retVal = parseFloat(item.returned_value || 0);
+                const dispVal = parseFloat(item.dispatched_value || (dispQty * parseFloat(item.unit_price || 0)) || 0);
+                const remVal = parseFloat(item.remaining_value || (remQty * parseFloat(item.unit_price || 0)) || 0);
+                const itemTot = parseFloat(item.total || 0);
+
+                if (isFullRefund) {
+                    html += '<td class="text-center text-primary fw-bold">' + dispQty + '</td>';
+                    html += '<td class="text-center text-danger fw-bold">' + (dispQty > 0 ? dispQty : parseFloat(item.quantity)) + '<br><small class="text-danger fw-semibold">-' + currencySymbol + fmtM(itemTot) + '</small></td>';
+                } else if (isPartialReturn) {
+                    html += '<td class="text-center text-primary fw-bold">' + dispQty + '</td>';
+                    html += '<td class="text-center ' + (retQty > 0 ? 'text-danger fw-bold' : 'text-muted') + '">' + (retQty > 0 ? (retQty + '<br><small class="text-danger fw-semibold">-' + currencySymbol + fmtM(retVal) + '</small>') : '0') + '</td>';
+                    html += '<td class="text-center text-success fw-bold">' + keptQty + '</td>';
+                } else if (isPartialHalt) {
+                    html += '<td class="text-center text-success fw-bold">' + dispQty;
+                    if (dispQty > 0) {
+                        html += '<br><small class="text-success fw-semibold">' + currencySymbol + fmtM(dispVal) + '</small>';
+                    }
+                    html += '</td>';
+
+                    if (remQty > 0) {
+                        html += '<td class="text-center text-danger fw-bold">' + remQty;
+                        html += '<br><small class="text-danger fw-semibold">-' + currencySymbol + fmtM(remVal) + '</small></td>';
+                    } else {
+                        html += '<td class="text-center text-muted">0</td>';
+                    }
+                } else {
+                    html += '<td class="text-center text-success fw-bold">' + dispQty + '</td>';
+                    html += '<td class="text-center ' + (remQty > 0 ? 'text-warning-emphasis fw-bold' : 'text-muted') + '">' + remQty + '</td>';
+                }
+            }
+            html += '<td class="text-end">' + currencySymbol + fmtM(item.unit_price) + '</td>';
+            html += '<td class="text-end">' + currencySymbol + fmtM(item.total) + '</td>';
             html += '</tr>';
         });
+
+        if (data.legacy_settled_amount && parseFloat(data.legacy_settled_amount) > 0) {
+            const legAmt = parseFloat(data.legacy_settled_amount);
+            html += '<tr class="table-warning bg-opacity-25">';
+            html += '<td><span class="text-warning-emphasis fw-semibold"><i class="bi bi-info-circle me-1"></i>Halted / Cancelled Items</span><br><small class="text-muted">Settled for Refund in Partial Halt</small></td>';
+            html += '<td class="text-center text-muted">—</td>';
+            if (showDispatchCols) {
+                html += '<td class="text-center text-muted">0</td>';
+                html += '<td class="text-center text-danger fw-bold">—<br><small class="text-danger fw-semibold">-' + currencySymbol + fmtM(legAmt) + '</small></td>';
+            }
+            html += '<td class="text-end text-muted">—</td>';
+            html += '<td class="text-end text-danger fw-bold">-' + currencySymbol + fmtM(legAmt) + '</td>';
+            html += '</tr>';
+        }
 
         html += '</tbody></table></div>';
 
         // Totals
         html += '<div class="border-top pt-2 mt-2">';
-        html += '<div class="d-flex justify-content-between mb-1">';
-        html += '<span>Subtotal</span><span>' + currencySymbol + parseFloat(data.subtotal).toFixed(2) + '</span>';
-        html += '</div>';
+        
+        if (isRefundingState) {
+            const origTotal = parseFloat(data.original_sale_total || data.total || 0);
+            let origPaid = parseFloat(data.effective_amount_paid || data.amount_paid || 0);
+            const dispTotal = parseFloat(data.effective_dispatched_total || data.dispatched_total || 0);
+            const refundAmt = parseFloat(data.active_refund_amount || data.calculated_refund_amount || 0);
+            const debtRed = parseFloat(data.active_debt_reduction || data.calculated_debt_reduction || 0);
+            let netRetained = parseFloat(data.net_retained_amount != null ? data.net_retained_amount : (isFullRefund ? 0 : dispTotal));
+            if (data.status_code === 'REFUNDED' || isFullRefund) {
+                netRetained = 0;
+            }
+            if ((dispTotal + refundAmt) > origPaid && isPartialHalt) {
+                origPaid = dispTotal + refundAmt;
+            }
 
-        if (data.discount_amount) {
-            html += '<div class="d-flex justify-content-between mb-1 text-danger">';
-            html += '<span>Discount</span><span>-' + currencySymbol + parseFloat(data.discount_amount).toFixed(2) + '</span>';
+            html += '<div class="d-flex justify-content-between mb-1 text-muted">';
+            html += '<span>Original Sale Total</span><span>' + currencySymbol + fmtM(origTotal) + '</span>';
             html += '</div>';
-        }
-        if (data.tax_amount) {
+
+            html += '<div class="d-flex justify-content-between mb-1 text-dark fw-medium">';
+            html += '<span>Original Amount Paid</span><span>' + currencySymbol + fmtM(origPaid) + '</span>';
+            html += '</div>';
+
+            if (debtRed > 0) {
+                html += '<div class="d-flex justify-content-between mb-1 text-info">';
+                html += '<span><i class="bi bi-person-dash me-1"></i>Credit Debt Cancellation</span><span>-' + currencySymbol + fmtM(debtRed) + '</span>';
+                html += '</div>';
+            }
+
+            if (refundAmt > 0) {
+                let refundLabel = isPartialReturn ? 'Sale Return Refund' : 'Refund in Progress';
+                let refundColor = 'text-warning-emphasis';
+                if (data.has_approved_pending_payout) {
+                    refundLabel = isPartialReturn ? 'Approved Return (Awaiting Payout)' : 'Approved Refund (Awaiting Payout)';
+                    refundColor = 'text-info-emphasis';
+                } else if (data.status_code === 'REFUNDED' || (data.refunds && data.refunds.some(r => r.payout_status === 'Paid / Completed'))) {
+                    refundLabel = isPartialReturn ? 'Return Refund Disbursed / Paid' : 'Refund Disbursed / Paid';
+                    refundColor = 'text-danger';
+                } else if (data.is_halted && !data.has_pending_refund) {
+                    refundLabel = 'Undispatched Excess to Refund';
+                    refundColor = 'text-warning-emphasis';
+                }
+                html += '<div class="d-flex justify-content-between mb-1 ' + refundColor + ' fw-semibold">';
+                html += '<span><i class="bi bi-arrow-counterclockwise me-1"></i>' + refundLabel + '</span><span>-' + currencySymbol + fmtM(refundAmt) + '</span>';
+                html += '</div>';
+            }
+
+            html += '<div class="d-flex justify-content-between fw-bold fs-5 border-top pt-2 mt-2 ' + (netRetained > 0 ? 'text-success' : 'text-secondary') + '">';
+            if (netRetained > 0) {
+                html += '<span>Net Goods Value Retained (Kept)</span><span>' + currencySymbol + fmtM(netRetained) + '</span>';
+            } else {
+                html += '<span>Net Goods Value Retained</span><span>' + currencySymbol + '0.00 (Refunded in Full)</span>';
+            }
+            html += '</div>';
+
+        } else {
             html += '<div class="d-flex justify-content-between mb-1">';
-            html += '<span>Tax</span><span>' + currencySymbol + parseFloat(data.tax_amount).toFixed(2) + '</span>';
+            html += '<span>Subtotal</span><span>' + currencySymbol + fmtM(data.subtotal) + '</span>';
             html += '</div>';
-        }
 
-        html += '<div class="d-flex justify-content-between fw-bold fs-5 border-top pt-2">';
-        html += '<span>Total</span><span>' + currencySymbol + parseFloat(data.total).toFixed(2) + '</span>';
-        html += '</div>';
+            if (data.discount_amount) {
+                html += '<div class="d-flex justify-content-between mb-1 text-danger">';
+                html += '<span>Discount</span><span>-' + currencySymbol + fmtM(data.discount_amount) + '</span>';
+                html += '</div>';
+            }
+            if (data.tax_amount) {
+                html += '<div class="d-flex justify-content-between mb-1">';
+                html += '<span>Tax</span><span>' + currencySymbol + fmtM(data.tax_amount) + '</span>';
+                html += '</div>';
+            }
 
-        html += '<div class="d-flex justify-content-between mt-1 text-muted">';
-        html += '<span>Amount Paid</span><span>' + currencySymbol + parseFloat(data.amount_paid).toFixed(2) + '</span>';
-        html += '</div>';
-
-        if (data.change_given && parseFloat(data.change_given) > 0) {
-            html += '<div class="d-flex justify-content-between text-success">';
-            html += '<span>Change</span><span>' + currencySymbol + parseFloat(data.change_given).toFixed(2) + '</span>';
+            html += '<div class="d-flex justify-content-between fw-bold fs-5 border-top pt-2">';
+            html += '<span>Total</span><span>' + currencySymbol + fmtM(data.total) + '</span>';
             html += '</div>';
+
+            html += '<div class="d-flex justify-content-between mt-1 text-muted">';
+            html += '<span>Amount Paid</span><span>' + currencySymbol + fmtM(data.amount_paid) + '</span>';
+            html += '</div>';
+
+            if (data.overpayment_credited && parseFloat(data.overpayment_credited) > 0) {
+                html += '<div class="d-flex justify-content-between mt-1 text-info">';
+                html += '<span>Overage (Credited to Account)</span><span>' + currencySymbol + fmtM(data.overpayment_credited) + '</span>';
+                html += '</div>';
+            } else if (data.change_given && parseFloat(data.change_given) > 0 && !data.customer) {
+                html += '<div class="d-flex justify-content-between text-success">';
+                html += '<span>Change</span><span>' + currencySymbol + fmtM(data.change_given) + '</span>';
+                html += '</div>';
+            }
         }
 
         html += '</div>';
 
         contentEl.innerHTML = html;
     }
+
+    const refundBtn = document.getElementById('saleDetailRefundBtn');
+    if (refundBtn) {
+        refundBtn.addEventListener('click', function() {
+            const saleId = this.dataset.saleId;
+            const saleNumber = this.dataset.saleNumber;
+            handleRefundRequest(saleId, saleNumber, {
+                total: this.dataset.total,
+                amountPaid: this.dataset.amountPaid,
+                paymentMethod: this.dataset.paymentMethod,
+                paymentDisplay: this.dataset.paymentDisplay,
+                customer: this.dataset.customer,
+                isPartialHalt: this.dataset.isPartialHalt,
+                refundAmount: this.dataset.refundAmount,
+                dispatchedTotal: this.dataset.dispatchedTotal
+            });
+        });
+    }
+
+    // Also attach to the inline refund buttons in the table
+    document.querySelectorAll('.inline-refund-btn').forEach(function(btn) {
+        btn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            const saleId = this.dataset.saleId;
+            const saleNumber = this.dataset.saleNumber;
+            handleRefundRequest(saleId, saleNumber, {
+                total: this.dataset.total,
+                amountPaid: this.dataset.amountPaid,
+                paymentMethod: this.dataset.paymentMethod,
+                paymentDisplay: this.dataset.paymentDisplay,
+                customer: this.dataset.customer,
+                isPartialHalt: this.dataset.isPartialHalt,
+                refundAmount: this.dataset.refundAmount,
+                dispatchedTotal: this.dataset.dispatchedTotal
+            });
+        });
+    });
+
+    let pendingRefundSaleId = null;
+
+    function handleRefundRequest(saleId, saleNumber, opts) {
+        pendingRefundSaleId = saleId;
+        const modalEl = document.getElementById('saleRefundModal');
+        if (!modalEl) return;
+
+        opts = opts || {};
+        const currencySymbol = '{{ current_tenant.currency_symbol|default:"GH₵" }}';
+
+        const numEl = document.getElementById('saleRefundModalNumber');
+        const custEl = document.getElementById('saleRefundModalCustomer');
+        const amountDisplay = document.getElementById('saleRefundModalAmountDisplay');
+        const methodBadge = document.getElementById('saleRefundMethodBadge');
+        const typeBadge = document.getElementById('saleRefundTypeBadge');
+        const partialBox = document.getElementById('saleRefundPartialHaltBreakdown');
+        const origPaidEl = document.getElementById('saleRefundOriginalPaid');
+        const dispValEl = document.getElementById('saleRefundDispatchedValue');
+        const undispatchedDueEl = document.getElementById('saleRefundUndispatchedDue');
+        const creditNotice = document.getElementById('saleRefundCreditNotice');
+        const debtRedEl = document.getElementById('saleRefundDebtReduction');
+        const btnText = document.getElementById('confirmSaleRefundBtnText');
+        const reasonInput = document.getElementById('saleRefundReasonInput');
+        const feedback = document.getElementById('saleRefundReasonFeedback');
+        const errAlert = document.getElementById('saleRefundErrorAlert');
+        const typeSelection = document.getElementById('saleRefundTypeSelection');
+        const itemsReturnBox = document.getElementById('saleRefundItemsReturnBox');
+        const itemsReturnTbody = document.getElementById('saleRefundItemsReturnTbody');
+        const radioFull = document.getElementById('saleRefundScopeFull');
+        const radioItems = document.getElementById('saleRefundScopeItems');
+
+        if (numEl) numEl.textContent = '#' + saleNumber;
+        if (custEl) custEl.textContent = opts.customer || 'Walk-in Customer';
+        if (reasonInput) {
+            reasonInput.value = '';
+            reasonInput.classList.remove('is-invalid');
+        }
+        if (feedback) feedback.style.display = 'none';
+        if (errAlert) {
+            errAlert.classList.add('d-none');
+            errAlert.textContent = '';
+        }
+        if (typeSelection) typeSelection.classList.add('d-none');
+        if (itemsReturnBox) itemsReturnBox.classList.add('d-none');
+        if (radioFull) radioFull.checked = true;
+
+        let currentOpts = {};
+
+        function recalcItemReturns() {
+            let totalReturnVal = 0;
+            let returnCount = 0;
+            document.querySelectorAll('.return-item-qty').forEach(function(inp) {
+                let q = parseFloat(inp.value || 0);
+                const maxQ = parseFloat(inp.dataset.max || 0);
+                if (q < 0) { q = 0; inp.value = 0; }
+                if (q > maxQ) { q = maxQ; inp.value = maxQ; }
+                const price = parseFloat(inp.dataset.price || 0);
+                const lineVal = q * price;
+                totalReturnVal += lineVal;
+                if (q > 0) returnCount++;
+                const lineValEl = inp.closest('tr').querySelector('.line-return-val');
+                if (lineValEl) lineValEl.textContent = currencySymbol + lineVal.toFixed(2);
+            });
+
+            const countBadge = document.getElementById('saleRefundDispatchedItemsCount');
+            if (countBadge) countBadge.textContent = returnCount + ' item(s) selected';
+
+            const total = parseFloat(currentOpts.total || 0);
+            const amountPaid = parseFloat(currentOpts.amountPaid || 0);
+            const dispTotal = parseFloat(currentOpts.dispatchedTotal || 0);
+            const retainedVal = Math.max(0, dispTotal - totalReturnVal);
+
+            let refundDue = 0;
+            let debtRed = 0;
+            if (amountPaid > retainedVal) {
+                refundDue = Math.min(totalReturnVal, amountPaid - retainedVal);
+                debtRed = totalReturnVal - refundDue;
+            } else {
+                refundDue = 0;
+                debtRed = totalReturnVal;
+            }
+
+            if (typeBadge) {
+                typeBadge.innerHTML = '<i class="bi bi-box-arrow-in-left me-1"></i>Partial Sale Return';
+                typeBadge.className = 'text-uppercase small fw-bold text-warning-emphasis';
+            }
+            if (amountDisplay) amountDisplay.textContent = currencySymbol + refundDue.toFixed(2);
+            if (origPaidEl) origPaidEl.textContent = currencySymbol + amountPaid.toFixed(2);
+            if (dispValEl) dispValEl.textContent = currencySymbol + retainedVal.toFixed(2);
+            if (undispatchedDueEl) undispatchedDueEl.textContent = currencySymbol + refundDue.toFixed(2);
+            if (partialBox) partialBox.classList.remove('d-none');
+
+            if (debtRed > 0) {
+                if (debtRedEl) debtRedEl.textContent = currencySymbol + debtRed.toFixed(2);
+                if (creditNotice) creditNotice.classList.remove('d-none');
+            } else {
+                if (creditNotice) creditNotice.classList.add('d-none');
+            }
+            if (btnText) btnText.textContent = 'Submit Return Request (' + currencySymbol + (refundDue > 0 ? refundDue.toFixed(2) : debtRed.toFixed(2)) + ')';
+        }
+
+        function populateModal(dataOpts) {
+            currentOpts = dataOpts;
+            const total = parseFloat(dataOpts.total || 0);
+            const amountPaid = parseFloat(dataOpts.amountPaid || 0);
+            let refundDue = parseFloat(dataOpts.refundAmount || 0);
+            let dispatchedVal = parseFloat(dataOpts.dispatchedTotal || 0);
+            const isPartialHalt = dataOpts.isPartialHalt === 'true' || dataOpts.isPartialHalt === true || (amountPaid > total) || (refundDue > 0 && refundDue < amountPaid) || (dispatchedVal > 0 && dispatchedVal < total);
+            const paymentDisplay = dataOpts.paymentDisplay || 'Cash';
+
+            if (methodBadge) methodBadge.textContent = paymentDisplay;
+            if (custEl) custEl.textContent = dataOpts.customer || 'Walk-in Customer';
+
+            // Check if there are dispatched items eligible for specific return
+            const hasDispatchedItems = dataOpts.items && dataOpts.items.some(it => parseFloat(it.dispatched_quantity || 0) > 0);
+            if (hasDispatchedItems && !isPartialHalt) {
+                if (typeSelection) typeSelection.classList.remove('d-none');
+                if (itemsReturnTbody) {
+                    let rowsHtml = '';
+                    dataOpts.items.forEach(function(it) {
+                        const dQty = parseFloat(it.dispatched_quantity || 0);
+                        if (dQty > 0) {
+                            const uPrice = parseFloat(it.unit_price || 0);
+                            rowsHtml += `<tr>
+                                <td><div class="fw-semibold">${it.product_name}</div><small class="text-muted font-monospace">${currencySymbol}${uPrice.toFixed(2)}/unit</small></td>
+                                <td class="text-center font-monospace fw-medium">${dQty}</td>
+                                <td class="text-center">
+                                    <input type="number" class="form-control form-control-sm text-center return-item-qty font-monospace"
+                                           data-item-id="${it.id}" data-price="${uPrice}" data-max="${dQty}"
+                                           min="0" max="${dQty}" step="any" value="0">
+                                </td>
+                                <td class="text-end font-monospace fw-bold line-return-val">${currencySymbol}0.00</td>
+                            </tr>`;
+                        }
+                    });
+                    itemsReturnTbody.innerHTML = rowsHtml;
+                    itemsReturnTbody.querySelectorAll('.return-item-qty').forEach(function(inp) {
+                        inp.addEventListener('input', recalcItemReturns);
+                    });
+                }
+            } else {
+                if (typeSelection) typeSelection.classList.add('d-none');
+                if (itemsReturnBox) itemsReturnBox.classList.add('d-none');
+            }
+
+            if (isPartialHalt) {
+                if (refundDue <= 0 && dispatchedVal > 0 && amountPaid > dispatchedVal) {
+                    refundDue = amountPaid - dispatchedVal;
+                } else if (refundDue <= 0 && amountPaid > total) {
+                    refundDue = amountPaid - total;
+                }
+                if (dispatchedVal <= 0 && refundDue > 0 && amountPaid > refundDue) {
+                    dispatchedVal = amountPaid - refundDue;
+                }
+            }
+
+            if (isPartialHalt && (dispatchedVal > 0 || (refundDue > 0 && refundDue < amountPaid) || (amountPaid > total))) {
+                // Partial dispatch halted: refund is for excess paid on undispatched items
+                const keptVal = dispatchedVal > 0 ? dispatchedVal : Math.max(0, amountPaid - refundDue);
+                if (typeBadge) {
+                    typeBadge.innerHTML = '<i class="bi bi-box-seam me-1"></i>Partial Dispatch Halted Refund';
+                    typeBadge.className = 'text-uppercase small fw-bold text-warning-emphasis';
+                }
+                if (amountDisplay) amountDisplay.textContent = currencySymbol + refundDue.toFixed(2);
+                if (origPaidEl) origPaidEl.textContent = currencySymbol + amountPaid.toFixed(2);
+                if (dispValEl) dispValEl.textContent = currencySymbol + keptVal.toFixed(2);
+                if (undispatchedDueEl) undispatchedDueEl.textContent = currencySymbol + refundDue.toFixed(2);
+                if (partialBox) partialBox.classList.remove('d-none');
+                if (creditNotice) creditNotice.classList.add('d-none');
+                if (btnText) btnText.textContent = 'Submit Refund Request (' + currencySymbol + refundDue.toFixed(2) + ')';
+
+                const itemsBox = document.getElementById('saleRefundUndispatchedItemsList');
+                const itemsBody = document.getElementById('saleRefundUndispatchedItemsBody');
+                if (itemsBox && itemsBody) {
+                    if (dataOpts.items && dataOpts.items.length > 0) {
+                        let itemsHtml = '';
+                        dataOpts.items.forEach(function(it) {
+                            const rem = parseFloat(it.remaining_quantity || 0);
+                            if (rem > 0) {
+                                const uPrice = parseFloat(it.unit_price || 0);
+                                const lineVal = rem * uPrice;
+                                itemsHtml += `<div class="d-flex justify-content-between text-muted mb-1">
+                                    <span>• ${it.product_name} (${rem} remaining @ ${currencySymbol}${uPrice.toFixed(2)})</span>
+                                    <span class="fw-medium font-monospace text-dark">${currencySymbol}${lineVal.toFixed(2)}</span>
+                                </div>`;
+                            }
+                        });
+                        if (itemsHtml) {
+                            itemsBody.innerHTML = itemsHtml;
+                            itemsBox.classList.remove('d-none');
+                        } else {
+                            itemsBox.classList.add('d-none');
+                        }
+                    } else if (!dataOpts.items) {
+                        itemsBox.classList.add('d-none');
+                    }
+                }
+            } else if (amountPaid <= 0 && total > 0) {
+                // Credit sale (0 paid in cash)
+                if (typeBadge) {
+                    typeBadge.innerHTML = '<i class="bi bi-person-badge me-1"></i>Credit Debt Cancellation';
+                    typeBadge.className = 'text-uppercase small fw-bold text-info';
+                }
+                if (amountDisplay) amountDisplay.textContent = currencySymbol + '0.00';
+                if (debtRedEl) debtRedEl.textContent = currencySymbol + total.toFixed(2);
+                if (partialBox) partialBox.classList.add('d-none');
+                if (creditNotice) creditNotice.classList.remove('d-none');
+                if (btnText) btnText.textContent = 'Submit Debt Cancellation (' + currencySymbol + total.toFixed(2) + ')';
+            } else {
+                // Standard full refund
+                if (typeBadge) {
+                    typeBadge.innerHTML = '<i class="bi bi-cash-coin me-1"></i>Full Sale Refund Amount';
+                    typeBadge.className = 'text-uppercase small fw-bold text-danger';
+                }
+                const fullRefund = refundDue > 0 ? refundDue : (amountPaid > 0 ? amountPaid : total);
+                if (amountDisplay) amountDisplay.textContent = currencySymbol + fullRefund.toFixed(2);
+                if (partialBox) partialBox.classList.add('d-none');
+                if (creditNotice) creditNotice.classList.add('d-none');
+                if (btnText) btnText.textContent = 'Submit Refund Request (' + currencySymbol + fullRefund.toFixed(2) + ')';
+            }
+        }
+
+        if (radioFull) {
+            radioFull.onchange = function() {
+                if (this.checked) {
+                    if (itemsReturnBox) itemsReturnBox.classList.add('d-none');
+                    populateModal(currentOpts);
+                }
+            };
+        }
+        if (radioItems) {
+            radioItems.onchange = function() {
+                if (this.checked) {
+                    if (itemsReturnBox) itemsReturnBox.classList.remove('d-none');
+                    recalcItemReturns();
+                }
+            };
+        }
+
+        populateModal(opts);
+
+        // Fetch detail API to populate exact items and figures
+        fetch('/sales/api/' + saleId + '/detail/')
+            .then(r => r.json())
+            .then(d => {
+                populateModal({
+                    total: d.total,
+                    amountPaid: d.amount_paid,
+                    customer: d.customer,
+                    paymentDisplay: d.payment_method,
+                    isPartialHalt: (d.is_partially_dispatched || d.calculated_is_partial_halt),
+                    refundAmount: d.calculated_refund_amount,
+                    dispatchedTotal: d.dispatched_total,
+                    items: d.items
+                });
+            })
+            .catch(() => {});
+
+        const modalInstance = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+        modalInstance.show();
+    }
+
+    const confirmSaleRefundBtn = document.getElementById('confirmSaleRefundBtn');
+    if (confirmSaleRefundBtn) {
+        confirmSaleRefundBtn.addEventListener('click', function() {
+            if (!pendingRefundSaleId) return;
+
+            const reasonInput = document.getElementById('saleRefundReasonInput');
+            const feedback = document.getElementById('saleRefundReasonFeedback');
+            const errAlert = document.getElementById('saleRefundErrorAlert');
+            const reason = reasonInput ? reasonInput.value.trim() : '';
+
+            if (!reason) {
+                if (reasonInput) {
+                    reasonInput.classList.add('is-invalid');
+                    reasonInput.focus();
+                }
+                if (feedback) feedback.style.display = 'block';
+                return;
+            }
+
+            if (reasonInput) reasonInput.classList.remove('is-invalid');
+            if (feedback) feedback.style.display = 'none';
+            if (errAlert) errAlert.classList.add('d-none');
+
+            // Check if returning specific items
+            let returnedItems = [];
+            const radioItems = document.getElementById('saleRefundScopeItems');
+            if (radioItems && radioItems.checked) {
+                document.querySelectorAll('.return-item-qty').forEach(function(inp) {
+                    const q = parseFloat(inp.value || 0);
+                    if (q > 0) {
+                        returnedItems.push({
+                            sale_item_id: parseInt(inp.dataset.itemId),
+                            return_qty: q
+                        });
+                    }
+                });
+                if (returnedItems.length === 0) {
+                    if (errAlert) {
+                        errAlert.textContent = 'Please specify at least one item quantity to return.';
+                        errAlert.classList.remove('d-none');
+                    }
+                    return;
+                }
+            }
+
+            confirmSaleRefundBtn.disabled = true;
+            const originalHtml = confirmSaleRefundBtn.innerHTML;
+            confirmSaleRefundBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Submitting...';
+
+            const csrfToken = '{{ csrf_token }}';
+            fetch('/sales/api/' + pendingRefundSaleId + '/refund/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': csrfToken
+                },
+                body: JSON.stringify({
+                    reason: reason,
+                    returned_items: returnedItems
+                })
+            })
+            .then(function(response) {
+                if (!response.ok) {
+                    return response.json().then(function(err) { throw new Error(err.error || 'Refund failed') });
+                }
+                return response.json();
+            })
+            .then(function(res) {
+                const modalEl = document.getElementById('saleRefundModal');
+                if (modalEl) {
+                    const modalInstance = bootstrap.Modal.getInstance(modalEl);
+                    if (modalInstance) modalInstance.hide();
+                }
+                if (window.showAppToast) {
+                    window.showAppToast(res.message || 'Refund request submitted successfully.', 'success');
+                }
+                setTimeout(() => location.reload(), 900);
+            })
+            .catch(function(err) {
+                confirmSaleRefundBtn.disabled = false;
+                confirmSaleRefundBtn.innerHTML = originalHtml;
+                if (errAlert) {
+                    errAlert.textContent = err.message;
+                    errAlert.classList.remove('d-none');
+                } else if (window.showAppToast) {
+                    window.showAppToast(err.message, 'danger');
+                }
+            });
+        });
+    }
+
+    // ── Resume Dispatch Logic ────────────────────────────────────
+    function handleResumeRequest(saleId, saleNumber) {
+        const modalEl = document.getElementById('saleResumeModal');
+        if (!modalEl) return;
+        const idInput = document.getElementById('saleResumeId');
+        const numEl = document.getElementById('saleResumeModalNumber');
+        const reasonInput = document.getElementById('saleResumeReasonInput');
+        const errAlert = document.getElementById('saleResumeErrorAlert');
+
+        if (idInput) idInput.value = saleId;
+        if (numEl) numEl.textContent = '#' + saleNumber;
+        if (reasonInput) reasonInput.value = '';
+        if (errAlert) {
+            errAlert.classList.add('d-none');
+            errAlert.textContent = '';
+        }
+
+        const modalInstance = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+        modalInstance.show();
+    }
+
+    document.querySelectorAll('.inline-resume-btn').forEach(function(btn) {
+        btn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            handleResumeRequest(this.dataset.saleId, this.dataset.saleNumber);
+        });
+    });
+
+    const detailResumeBtn = document.getElementById('saleDetailResumeBtn');
+    if (detailResumeBtn) {
+        detailResumeBtn.addEventListener('click', function() {
+            const saleId = this.dataset.saleId;
+            const saleNumber = this.dataset.saleNumber;
+            const detailModalEl = document.getElementById('saleDetailModal');
+            const detailModalInstance = bootstrap.Modal.getInstance(detailModalEl);
+            if (detailModalInstance) {
+                detailModalInstance.hide();
+            }
+            setTimeout(function() {
+                handleResumeRequest(saleId, saleNumber);
+            }, 350);
+        });
+    }
+
+    const confirmSaleResumeBtn = document.getElementById('confirmSaleResumeBtn');
+    if (confirmSaleResumeBtn) {
+        confirmSaleResumeBtn.addEventListener('click', function() {
+            const saleId = document.getElementById('saleResumeId').value;
+            const reason = document.getElementById('saleResumeReasonInput').value.trim();
+            const errAlert = document.getElementById('saleResumeErrorAlert');
+            const btnText = document.getElementById('confirmSaleResumeBtnText');
+
+            confirmSaleResumeBtn.disabled = true;
+            btnText.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span>Resuming...';
+            if (errAlert) errAlert.classList.add('d-none');
+
+            const csrfToken = '{{ csrf_token }}';
+            fetch('/sales/api/sales/' + saleId + '/resume-dispatch/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': csrfToken
+                },
+                body: JSON.stringify({ reason: reason })
+            })
+            .then(function(res) {
+                if (!res.ok) {
+                    return res.json().then(function(err) { throw new Error(err.error || 'Failed to resume sale dispatch.') });
+                }
+                return res.json();
+            })
+            .then(function(res) {
+                const modalEl = document.getElementById('saleResumeModal');
+                if (modalEl) {
+                    const modalInstance = bootstrap.Modal.getInstance(modalEl);
+                    if (modalInstance) modalInstance.hide();
+                }
+                if (window.showAppToast) {
+                    window.showAppToast(res.message || 'Sale resumed successfully and returned to Pending Dispatch.', 'success');
+                }
+                setTimeout(() => location.reload(), 900);
+            })
+            .catch(function(err) {
+                confirmSaleResumeBtn.disabled = false;
+                btnText.textContent = 'Confirm Resume';
+                if (errAlert) {
+                    errAlert.textContent = err.message;
+                    errAlert.classList.remove('d-none');
+                } else if (window.showAppToast) {
+                    window.showAppToast(err.message, 'danger');
+                }
+            });
+        });
+    }
+
+    // Payment Logic
+    const payInvoiceModalEl = document.getElementById('payInvoiceModal');
+    if (payInvoiceModalEl) {
+        const payModal = new bootstrap.Modal(payInvoiceModalEl);
+        const payForm = document.getElementById('payInvoiceForm');
+        const amountPaidInput = document.getElementById('amountPaidInput');
+        const paymentMethodSelect = document.getElementById('paymentMethodSelect');
+        const digitalRefContainer = document.getElementById('digitalRefContainer');
+        const paystackReferenceInput = document.getElementById('paystackReferenceInput');
+        const changeDisplayContainer = document.getElementById('changeDisplayContainer');
+        const modalChangeValue = document.getElementById('modalChangeValue');
+        const amountError = document.getElementById('amountError');
+
+        let currentTotalDue = 0;
+        let currentDisallowMomo = true;
+
+        function updatePaymentMethodState() {
+            const method = paymentMethodSelect.value;
+            if (method === 'ECASH') {
+                ecashProviderContainer.classList.remove('d-none');
+                ecashProviderSelect.required = true;
+                digitalRefContainer.classList.add('d-none');
+                paystackReferenceInput.required = false;
+                amountPaidInput.readOnly = false;
+            } else if (method === 'MOMO') {
+                ecashProviderContainer.classList.add('d-none');
+                ecashProviderSelect.required = false;
+                digitalRefContainer.classList.remove('d-none');
+                paystackReferenceInput.required = true;
+                if (currentDisallowMomo) {
+                    amountPaidInput.value = currentTotalDue.toFixed(2);
+                    amountPaidInput.readOnly = true;
+                    changeDisplayContainer.classList.add('d-none');
+                    amountError.classList.add('d-none');
+                } else {
+                    amountPaidInput.readOnly = false;
+                }
+            } else {
+                ecashProviderContainer.classList.add('d-none');
+                ecashProviderSelect.required = false;
+                digitalRefContainer.classList.add('d-none');
+                paystackReferenceInput.required = false;
+                paystackReferenceInput.value = '';
+                amountPaidInput.readOnly = false;
+            }
+            calculateChange();
+        }
+
+        paymentMethodSelect.addEventListener('change', updatePaymentMethodState);
+
+        amountPaidInput.addEventListener('keydown', function(e) {
+            if (paymentMethodSelect.value === 'MOMO' && currentDisallowMomo) {
+                if (e.key !== 'Tab' && e.key !== 'Enter' && e.key !== 'Escape') {
+                    e.preventDefault();
+                }
+            }
+        });
+
+        document.querySelectorAll('.pay-invoice-btn').forEach(function(button) {
+            button.addEventListener('click', function(e) {
+                e.stopPropagation();
+                const saleId = this.dataset.saleId;
+                const saleNumber = this.dataset.saleNumber;
+                currentTotalDue = parseFloat(this.dataset.saleTotal);
+                currentDisallowMomo = this.dataset.disallowMomo !== undefined ? (this.dataset.disallowMomo === 'true') : true;
+
+                document.getElementById('modalInvoiceId').value = saleId;
+                document.getElementById('modalInvoiceNumber').innerText = saleNumber;
+                document.getElementById('modalTotalDue').innerText = currencySymbol + currentTotalDue.toFixed(2);
+                
+                amountPaidInput.value = currentTotalDue.toFixed(2);
+                paymentMethodSelect.value = 'CASH';
+                amountPaidInput.readOnly = false;
+                digitalRefContainer.classList.add('d-none');
+                paystackReferenceInput.value = '';
+                changeDisplayContainer.classList.add('d-none');
+                amountError.classList.add('d-none');
+
+                const hasCustomer = this.dataset.hasCustomer === 'true';
+                Array.from(paymentMethodSelect.options).forEach(opt => {
+                    if (opt.value === 'CREDIT' || opt.value === 'MIXED') {
+                        opt.disabled = !hasCustomer;
+                        if (!hasCustomer) opt.title = "Requires a registered customer account";
+                    }
+                });
+
+                updatePaymentMethodState();
+                payModal.show();
+            });
+        });
+        
+        const saleDetailPayBtn = document.getElementById('saleDetailPayBtn');
+        if (saleDetailPayBtn) {
+            saleDetailPayBtn.addEventListener('click', function() {
+                modal.hide();
+                
+                const saleId = this.dataset.saleId;
+                const saleNumber = this.dataset.saleNumber;
+                currentTotalDue = parseFloat(this.dataset.saleTotal);
+                currentDisallowMomo = this.dataset.disallowMomo !== undefined ? (this.dataset.disallowMomo === 'true') : true;
+
+                document.getElementById('modalInvoiceId').value = saleId;
+                document.getElementById('modalInvoiceNumber').innerText = saleNumber;
+                document.getElementById('modalTotalDue').innerText = currencySymbol + currentTotalDue.toFixed(2);
+                
+                amountPaidInput.value = currentTotalDue.toFixed(2);
+                paymentMethodSelect.value = 'CASH';
+                amountPaidInput.readOnly = false;
+                digitalRefContainer.classList.add('d-none');
+                paystackReferenceInput.value = '';
+                changeDisplayContainer.classList.add('d-none');
+                amountError.classList.add('d-none');
+
+                const hasCustomer = this.dataset.hasCustomer === 'true';
+                Array.from(paymentMethodSelect.options).forEach(opt => {
+                    if (opt.value === 'CREDIT' || opt.value === 'MIXED') {
+                        opt.disabled = !hasCustomer;
+                        if (!hasCustomer) opt.title = "Requires a registered customer account";
+                    }
+                });
+
+                updatePaymentMethodState();
+                setTimeout(function() {
+                    payModal.show();
+                }, 150);
+            });
+        }
+
+        const ecashProviderContainer = document.getElementById('ecashProviderContainer');
+        const ecashProviderSelect = document.getElementById('ecashProviderSelect');
+        const submitPaymentBtn = document.getElementById('submitPaymentBtn');
+
+        amountPaidInput.addEventListener('input', calculateChange);
+
+        function calculateChange() {
+            const method = paymentMethodSelect.value;
+            if (method === 'MOMO' && currentDisallowMomo) {
+                changeDisplayContainer.classList.add('d-none');
+                amountError.classList.add('d-none');
+                return;
+            }
+
+            const paid = parseFloat(amountPaidInput.value) || 0;
+
+            if (method !== 'CREDIT') {
+                if (paid >= currentTotalDue) {
+                    const change = paid - currentTotalDue;
+                    changeDisplayContainer.classList.remove('d-none');
+                    modalChangeValue.innerText = currencySymbol + change.toFixed(2);
+                    amountError.classList.add('d-none');
+                } else {
+                    changeDisplayContainer.classList.add('d-none');
+                    if (method !== 'MIXED') {
+                        amountError.classList.remove('d-none');
+                    } else {
+                        amountError.classList.add('d-none');
+                    }
+                }
+            } else {
+                changeDisplayContainer.classList.add('d-none');
+                amountError.classList.add('d-none');
+            }
+        }
+
+        payForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            const saleId = document.getElementById('modalInvoiceId').value;
+            const method = paymentMethodSelect.value;
+            let paid = parseFloat(amountPaidInput.value) || 0;
+            const ref = paystackReferenceInput.value.trim();
+
+            if (method === 'MOMO' && currentDisallowMomo) {
+                paid = currentTotalDue;
+                amountPaidInput.value = currentTotalDue.toFixed(2);
+            }
+
+            if (method !== 'CREDIT' && method !== 'MIXED' && paid < currentTotalDue) {
+                amountError.classList.remove('d-none');
+                return;
+            }
+            
+            const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
+            
+            if (method === 'ECASH') {
+                const providerId = ecashProviderSelect.value;
+                if (!providerId) {
+                    alert('Please select an E-Cash provider.');
+                    return;
+                }
+                
+                submitPaymentBtn.disabled = true;
+                submitPaymentBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Processing...';
+                
+                fetch('/sales/api/ecash/initialize/', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': csrfToken
+                    },
+                    body: JSON.stringify({
+                        existing_sale_id: saleId,
+                        provider_config_id: providerId,
+                        total: paid,
+                        items: []
+                    })
+                })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        if (data.checkout_type === 'inline') {
+                            const handler = PaystackPop.setup({
+                                key: data.public_key,
+                                email: data.customer_email || `walkin_${Math.random().toString(36).substring(2, 10)}@example.com`,
+                                phone: data.phone,
+                                amount: Math.round(paid * 100), // convert to kobo/pesewas
+                                currency: 'GHS', // or from context
+                                ref: data.reference,
+                                callback: function(response) {
+                                    // Verify
+                                    fetch('/sales/api/ecash/verify/', {
+                                        method: 'POST',
+                                        headers: {
+                                            'Content-Type': 'application/json',
+                                            'X-CSRFToken': csrfToken
+                                        },
+                                        body: JSON.stringify({
+                                            reference: response.reference,
+                                            sale_id: saleId
+                                        })
+                                    })
+                                    .then(res => res.json())
+                                    .then(verifyData => {
+                                        if (verifyData.success) {
+                                            payModal.hide();
+                                            window.open(`/sales/${saleId}/receipt/`, '_blank');
+                                            location.reload();
+                                        } else {
+                                            alert(verifyData.error || 'Verification failed');
+                                            submitPaymentBtn.disabled = false;
+                                            submitPaymentBtn.innerHTML = '<i class="bi bi-check-circle me-2"></i>Complete Payment';
+                                        }
+                                    });
+                                },
+                                onClose: function() {
+                                    alert('Payment cancelled.');
+                                    submitPaymentBtn.disabled = false;
+                                    submitPaymentBtn.innerHTML = '<i class="bi bi-check-circle me-2"></i>Complete Payment';
+                                }
+                            });
+                            handler.openIframe();
+                        } else {
+                            // Redirect
+                            window.location.href = data.authorization_url;
+                        }
+                    } else {
+                        alert(data.error || 'Failed to initialize payment');
+                        submitPaymentBtn.disabled = false;
+                        submitPaymentBtn.innerHTML = '<i class="bi bi-check-circle me-2"></i>Complete Payment';
+                    }
+                })
+                .catch(err => {
+                    alert('Error initializing payment: ' + err.message);
+                    submitPaymentBtn.disabled = false;
+                    submitPaymentBtn.innerHTML = '<i class="bi bi-check-circle me-2"></i>Complete Payment';
+                });
+                return;
+            }
+
+            const data = {
+                payment_method: method,
+                amount_paid: paid,
+                paystack_reference: ref
+            };
+
+            fetch(`/sales/api/invoices/${saleId}/pay/`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': csrfToken
+                },
+                body: JSON.stringify(data)
+            })
+            .then(response => {
+                if (!response.ok) {
+                    return response.json().then(err => { throw new Error(err.error || 'Payment failed') });
+                }
+                return response.json();
+            })
+            .then(res => {
+                payModal.hide();
+                const receiptWindow = window.open(`/sales/${res.sale_id}/receipt/`, '_blank');
+                if (receiptWindow) {
+                    receiptWindow.focus();
+                }
+                location.reload();
+            })
+            .catch(err => {
+                alert(err.message);
+            });
+        });
+    }
 });
+
 </script>
 {% endblock %}

@@ -2,15 +2,67 @@
 Transfer models for the POS system.
 Handles stock transfers between locations with state machine workflow.
 """
-from django.db import models
+from django.db import models, transaction, IntegrityError
 from django.db.models import Sum
 from django.core.validators import MinValueValidator
 from django.utils import timezone
 from django.core.exceptions import ValidationError
 from decimal import Decimal
+import re
 
 from apps.core.models import TenantModel, Location, User
 from apps.inventory.models import Product, Batch, InventoryLedger
+
+
+def generate_sequential_number(model_cls, tenant, field_name, prefix, digits=6):
+    """
+    Generate the next unique sequential number for a given tenant.
+    
+    1. If currently inside an atomic transaction, row-locks the tenant row
+       using select_for_update() to serialize concurrent number generations.
+    2. Determines the highest numeric suffix across existing records (checking both
+       natural lexicographical order and recent ID order).
+    3. Verifies that the candidate number does not already exist in the database.
+    """
+    if not tenant:
+        return f"{prefix}{1:0{digits}d}"
+        
+    # Serialize concurrent generations when inside an atomic block
+    if transaction.get_connection().in_atomic_block and getattr(tenant, 'pk', None):
+        try:
+            from apps.core.models import Tenant
+            Tenant.objects.select_for_update().filter(pk=tenant.pk).exists()
+        except Exception:
+            pass
+
+    filter_kwargs = {f'{field_name}__startswith': prefix, 'tenant': tenant}
+    last_by_field = model_cls.objects.filter(**filter_kwargs).order_by(f'-{field_name}').first()
+    last_by_id = model_cls.objects.filter(**filter_kwargs).order_by('-id').first()
+
+    last_num = 0
+    for record in (last_by_field, last_by_id):
+        if record:
+            val = getattr(record, field_name, '') or ''
+            match = re.search(r'\d+', val)
+            if match:
+                try:
+                    num = int(match.group())
+                    if num > last_num:
+                        last_num = num
+                except ValueError:
+                    pass
+
+    next_num = last_num + 1
+    candidate = f"{prefix}{next_num:0{digits}d}"
+
+    # Ensure candidate does not collide with any existing record
+    check_kwargs = {field_name: candidate, 'tenant': tenant}
+    while model_cls.objects.filter(**check_kwargs).exists():
+        next_num += 1
+        candidate = f"{prefix}{next_num:0{digits}d}"
+        check_kwargs[field_name] = candidate
+
+    return candidate
 
 
 class Transfer(TenantModel):
@@ -83,19 +135,27 @@ class Transfer(TenantModel):
     def __str__(self):
         return f"Transfer {self.transfer_number}: {self.source_location.name} → {self.destination_location.name}"
     
+    def generate_transfer_number(self):
+        return generate_sequential_number(Transfer, self.tenant, 'transfer_number', 'TRF')
+
     def save(self, *args, **kwargs):
         # Auto-generate transfer number
         if not self.transfer_number:
-            last_transfer = Transfer.objects.filter(tenant=self.tenant).order_by('-id').first()
-            if last_transfer and last_transfer.transfer_number:
+            max_attempts = 10
+            for attempt in range(max_attempts):
+                self.transfer_number = self.generate_transfer_number()
                 try:
-                    last_num = int(last_transfer.transfer_number.replace('TRF', ''))
-                    self.transfer_number = f"TRF{last_num + 1:06d}"
-                except ValueError:
-                    self.transfer_number = "TRF000001"
-            else:
-                self.transfer_number = "TRF000001"
-        super().save(*args, **kwargs)
+                    with transaction.atomic():
+                        super().save(*args, **kwargs)
+                    break
+                except IntegrityError as e:
+                    if attempt < max_attempts - 1 and 'transfer_number' in str(e).lower():
+                        self.transfer_number = None
+                        self.pk = None
+                        continue
+                    raise
+        else:
+            super().save(*args, **kwargs)
     
     def clean(self):
         # Safely check if both locations are set before comparing
@@ -326,28 +386,78 @@ class Transfer(TenantModel):
                     created_by=user
                 )
             
-            # Handle discrepancy based on action choice
+            # Handle discrepancy based on reason
             discrepancy_qty = item.quantity_sent - item.quantity_received
-            action = item_disc.get('action', 'RETURN')  # Default to RETURN
             
-            if discrepancy_qty > 0 and action == 'RETURN':
+            if discrepancy_qty > 0:
                 reason_display = dict(TransferItem.DISCREPANCY_REASONS).get(
                     item.discrepancy_reason, item.discrepancy_reason
                 )
-                InventoryLedger.objects.create(
-                    tenant=self.tenant,
-                    product=item.product,
-                    batch=item.batch,
-                    location=self.source_location,
-                    transaction_type='DISPUTE_REVERSAL',
-                    quantity=discrepancy_qty,
-                    unit_cost=item.unit_cost,
-                    reference_type='Transfer',
-                    reference_id=self.pk,
-                    notes=f"Auto-return: {discrepancy_qty} units. Reason: {reason_display}. {item.discrepancy_notes}".strip(),
-                    created_by=user
-                )
-                returned_items.append(f"{item.product.name} x{discrepancy_qty}")
+                
+                if item.discrepancy_reason == 'SHORT':
+                    # Return short quantity to sender's inventory
+                    InventoryLedger.objects.create(
+                        tenant=self.tenant,
+                        product=item.product,
+                        batch=item.batch,
+                        location=self.source_location,
+                        transaction_type='DISPUTE_REVERSAL',
+                        quantity=discrepancy_qty,
+                        unit_cost=item.unit_cost,
+                        reference_type='Transfer',
+                        reference_id=self.pk,
+                        notes=f"Auto-return: {discrepancy_qty} units. Reason: {reason_display}. {item.discrepancy_notes}".strip(),
+                        created_by=user
+                    )
+                    returned_items.append(f"{item.product.name} x{discrepancy_qty} (Short)")
+                else:
+                    # For other reasons (Damaged, Expired, etc.), the receiver "receives" the items
+                    # and an automatic StockAdjustment is created to write them off.
+                    
+                    # 1. Add the discrepancy qty to destination inventory so it can be written off
+                    dest_batch = None
+                    if item.batch:
+                        dest_batch, _ = Batch.objects.get_or_create(
+                            tenant=self.tenant,
+                            product=item.product,
+                            location=self.destination_location,
+                            batch_number=item.batch.batch_number,
+                            defaults={
+                                'unit_cost': item.unit_cost,
+                                'initial_quantity': Decimal('0'),
+                                'current_quantity': Decimal('0'),
+                                'expiry_date': item.batch.expiry_date,
+                                'manufacture_date': item.batch.manufacture_date,
+                            }
+                        )
+                    
+                    InventoryLedger.objects.create(
+                        tenant=self.tenant,
+                        product=item.product,
+                        batch=dest_batch,
+                        location=self.destination_location,
+                        transaction_type='TRANSFER_IN',
+                        quantity=discrepancy_qty,
+                        unit_cost=item.unit_cost,
+                        reference_type='Transfer',
+                        reference_id=self.pk,
+                        notes=f"Received damaged/discrepant: {discrepancy_qty} units. Reason: {reason_display}",
+                        created_by=user
+                    )
+                    
+                    # 2. Create a pending StockAdjustment
+                    from apps.inventory.models import StockAdjustment
+                    StockAdjustment.objects.create(
+                        tenant=self.tenant,
+                        product=item.product,
+                        batch=dest_batch,
+                        location=self.destination_location,
+                        adjustment_type='DAMAGE',
+                        quantity=-discrepancy_qty,  # Negative to remove stock
+                        reason=f"Transfer {self.transfer_number} discrepancy: {reason_display}. {item.discrepancy_notes}".strip(),
+                        status='PENDING',
+                        requested_by=user
+                    )
         
         self.status = 'RECEIVED' if all_complete else 'PARTIAL'
         self.received_by = user
@@ -419,29 +529,30 @@ class Transfer(TenantModel):
         
         self.status = 'CANCELLED'
         self.save()
+
+        self._create_notification(
+            f"Transfer {self.transfer_number} cancelled",
+            f"Transfer {self.transfer_number} from {self.source_location.name} to {self.destination_location.name} was cancelled by {user.get_full_name() or user.email}.",
+            'SYSTEM',
+            self.destination_location
+        )
     
-    def _create_notification(self, title, message, notification_type, location):
-        """Create notifications for users at a location."""
-        from apps.notifications.models import Notification
-        
-        # Get users at the location or admins
-        users = User.objects.filter(
+    def _create_notification(self, title, message, notification_type, location, target_roles=None, is_pinned=False):
+        """Create notifications and bulletin post for users at a location."""
+        from apps.notifications.services import notify_and_bulletin
+        roles = target_roles or ['SHOP_MANAGER', 'STORES_MANAGER', 'PRODUCTION_MANAGER', 'ADMIN']
+        notify_and_bulletin(
             tenant=self.tenant,
-            is_active=True
-        ).filter(
-            models.Q(location=location) | models.Q(role__name__in=['ADMIN', 'STORES_MANAGER'])
-        ).distinct()
-        
-        for user in users:
-            Notification.objects.create(
-                tenant=self.tenant,
-                user=user,
-                title=title,
-                message=message,
-                notification_type=notification_type,
-                reference_type='Transfer',
-                reference_id=self.pk
-            )
+            title=title,
+            message=message,
+            notification_type=notification_type,
+            target_roles=roles,
+            target_locations=[location] if location else None,
+            reference_type='Transfer',
+            reference_id=self.pk,
+            created_by=self.sent_by or getattr(self, 'created_by', None),
+            is_pinned=is_pinned
+        )
 
 
 class TransferItem(TenantModel):
@@ -612,19 +723,27 @@ class StockRequest(TenantModel):
     def __str__(self):
         return f"Request {self.request_number}: {self.requesting_location.name} ← {self.supplying_location.name}"
     
+    def generate_request_number(self):
+        return generate_sequential_number(StockRequest, self.tenant, 'request_number', 'REQ')
+
     def save(self, *args, **kwargs):
         # Auto-generate request number
         if not self.request_number:
-            last_request = StockRequest.objects.filter(tenant=self.tenant).order_by('-id').first()
-            if last_request and last_request.request_number:
+            max_attempts = 10
+            for attempt in range(max_attempts):
+                self.request_number = self.generate_request_number()
                 try:
-                    last_num = int(last_request.request_number.replace('REQ', ''))
-                    self.request_number = f"REQ{last_num + 1:06d}"
-                except ValueError:
-                    self.request_number = "REQ000001"
-            else:
-                self.request_number = "REQ000001"
-        super().save(*args, **kwargs)
+                    with transaction.atomic():
+                        super().save(*args, **kwargs)
+                    break
+                except IntegrityError as e:
+                    if attempt < max_attempts - 1 and 'request_number' in str(e).lower():
+                        self.request_number = None
+                        self.pk = None
+                        continue
+                    raise
+        else:
+            super().save(*args, **kwargs)
     
     def clean(self):
         # Validate request direction
@@ -635,7 +754,13 @@ class StockRequest(TenantModel):
                 if req_loc == sup_loc:
                     raise ValidationError("Requesting and supplying locations must be different.")
                 
-                allowed_suppliers = self.REQUEST_RULES.get(req_loc.location_type, [])
+                allowed_suppliers = self.REQUEST_RULES.get(req_loc.location_type, []).copy()
+                
+                # Check tenant settings for inter-shop transfers
+                if hasattr(self, 'tenant') and self.tenant and self.tenant.allow_inter_shop_transfers:
+                    if req_loc.location_type == 'SHOP' and 'SHOP' not in allowed_suppliers:
+                        allowed_suppliers.append('SHOP')
+
                 if sup_loc.location_type not in allowed_suppliers:
                     raise ValidationError(
                         f"{req_loc.location_type} can only request from: {', '.join(allowed_suppliers)}. "
@@ -791,6 +916,14 @@ class StockRequest(TenantModel):
         self.status = 'CONVERTED'
         self.resulting_transfer = transfer
         self.save()
+
+        # Notify requesting location & creator
+        self._create_notification(
+            f"Stock Request {self.request_number} Converted to Transfer",
+            f"Stock request {self.request_number} has been converted into Transfer {transfer.transfer_number} from {transfer.source_location.name} to {transfer.destination_location.name}.",
+            'STOCK_REQUEST',
+            self.requesting_location
+        )
         
         return transfer
     
@@ -801,28 +934,32 @@ class StockRequest(TenantModel):
         
         self.status = 'CANCELLED'
         self.save()
+
+        # Notify supplying location
+        self._create_notification(
+            f"Stock Request {self.request_number} Cancelled",
+            f"Stock request {self.request_number} from {self.requesting_location.name} was cancelled by {user.get_full_name() or user.email}.",
+            'STOCK_REQUEST',
+            self.supplying_location
+        )
     
-    def _create_notification(self, title, message, notification_type, location):
-        """Create notifications for users at a location."""
-        from apps.notifications.models import Notification
-        
-        users = User.objects.filter(
+    def _create_notification(self, title, message, notification_type, location, target_roles=None, is_pinned=False):
+        """Create notifications and bulletin post for users at a location."""
+        from apps.notifications.services import notify_and_bulletin
+        roles = target_roles or ['SHOP_MANAGER', 'STORES_MANAGER', 'PRODUCTION_MANAGER', 'ADMIN']
+        notify_and_bulletin(
             tenant=self.tenant,
-            is_active=True
-        ).filter(
-            models.Q(location=location) | models.Q(role__name='ADMIN')
-        ).distinct()
-        
-        for user in users:
-            Notification.objects.create(
-                tenant=self.tenant,
-                user=user,
-                title=title,
-                message=message,
-                notification_type=notification_type,
-                reference_type='StockRequest',
-                reference_id=self.pk
-            )
+            title=title,
+            message=message,
+            notification_type=notification_type,
+            target_roles=roles,
+            target_locations=[location] if location else None,
+            target_users=[self.requested_by] if self.requested_by else [],
+            reference_type='StockRequest',
+            reference_id=self.pk,
+            created_by=self.approved_by or getattr(self, 'requested_by', None),
+            is_pinned=is_pinned
+        )
 
 
 class StockRequestItem(TenantModel):
@@ -915,21 +1052,28 @@ class StockWriteOff(TenantModel):
     def __str__(self):
         return f"WO-{self.writeoff_number}: {self.product.name} x {self.quantity}"
 
+    def generate_writeoff_number(self):
+        return generate_sequential_number(StockWriteOff, self.tenant, 'writeoff_number', 'WO')
+
     def save(self, *args, **kwargs):
+        is_new = self.pk is None
         # Auto-generate write-off number
         if not self.writeoff_number:
-            last_wo = StockWriteOff.objects.filter(tenant=self.tenant).order_by('-id').first()
-            if last_wo and last_wo.writeoff_number:
+            max_attempts = 10
+            for attempt in range(max_attempts):
+                self.writeoff_number = self.generate_writeoff_number()
                 try:
-                    last_num = int(last_wo.writeoff_number.replace('WO', ''))
-                    self.writeoff_number = f"WO{last_num + 1:06d}"
-                except ValueError:
-                    self.writeoff_number = "WO000001"
-            else:
-                self.writeoff_number = "WO000001"
-
-        is_new = self.pk is None
-        super().save(*args, **kwargs)
+                    with transaction.atomic():
+                        super().save(*args, **kwargs)
+                    break
+                except IntegrityError as e:
+                    if attempt < max_attempts - 1 and 'writeoff_number' in str(e).lower():
+                        self.writeoff_number = None
+                        self.pk = None
+                        continue
+                    raise
+        else:
+            super().save(*args, **kwargs)
 
         # Create inventory ledger entry on first save only
         if is_new:

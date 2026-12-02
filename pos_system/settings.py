@@ -10,15 +10,6 @@ import sentry_sdk
 # Load environment variables
 load_dotenv()
 
-# Sentry Error Tracking
-sentry_dsn = os.getenv('SENTRY_DSN')
-if sentry_dsn:
-    sentry_sdk.init(
-        dsn=sentry_dsn,
-        traces_sample_rate=1.0,
-        profiles_sample_rate=1.0,
-    )
-
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -30,6 +21,19 @@ DEBUG = os.getenv('DEBUG', 'True').lower() == 'true'
 
 ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
 
+# Sentry Error Tracking
+sentry_dsn = os.getenv('SENTRY_DSN')
+if sentry_dsn:
+    from django.core.exceptions import DisallowedHost
+    sentry_environment = os.getenv('SENTRY_ENVIRONMENT', 'development' if DEBUG else 'production')
+    sentry_sdk.init(
+        dsn=sentry_dsn,
+        environment=sentry_environment,
+        traces_sample_rate=0.1 if DEBUG else 1.0,
+        profiles_sample_rate=0.1 if DEBUG else 1.0,
+        ignore_errors=[DisallowedHost]
+    )
+
 
 # Application definition
 INSTALLED_APPS = [
@@ -40,6 +44,8 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'django.contrib.humanize',
+    'django.contrib.sites',
+    'django.contrib.sitemaps',
     
     # Local apps
     'apps.core',
@@ -91,6 +97,7 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
                 'apps.core.context_processors.tenant_context',
+                'apps.core.context_processors.platform_context',
             ],
         },
     },
@@ -124,6 +131,11 @@ else:
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
             'NAME': BASE_DIR / f'db_{_branch}.sqlite3',
+            # Always use an in-memory database for the test suite so the
+            # runner never contends with the live dev server on the same file.
+            'TEST': {
+                'NAME': ':memory:',
+            },
         }
     }
 
@@ -167,6 +179,9 @@ MEDIA_ROOT = BASE_DIR / 'media'
 
 # Default primary key field type
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# Sites framework (required for sitemaps)
+SITE_ID = 1
 
 
 # Login URLs
@@ -315,23 +330,40 @@ DEFAULT_STARTER_PRICE = float(os.getenv('DEFAULT_STARTER_PRICE', '250.00'))
 DEFAULT_STANDARD_PRICE = float(os.getenv('DEFAULT_STANDARD_PRICE', '350.00'))
 DEFAULT_ADDITIONAL_SHOP_PRICE = float(os.getenv('DEFAULT_ADDITIONAL_SHOP_PRICE', '100.00'))
 
+# Platform Branding
+PLATFORM_COMPANY_NAME = os.getenv('PLATFORM_COMPANY_NAME', 'HendAxis PoS')
+PLATFORM_EMAIL = os.getenv('PLATFORM_EMAIL', 'sales@hendaxis.com')
+PLATFORM_PHONE = os.getenv('PLATFORM_PHONE', '+233538127939')
+FRONTEND_URL = os.getenv('FRONTEND_URL', 'https://pos.hendaxis.com')
+GOOGLE_SITE_VERIFICATION = os.getenv('GOOGLE_SITE_VERIFICATION', '')
+
+# Third-party Services
+TINYMCE_API_KEY = os.getenv('TINYMCE_API_KEY', 'no-api-key')
+
 # CORS Settings
 CORS_ALLOW_ALL_ORIGINS = DEBUG  # Allow all in dev/electron
 CORS_ALLOWED_ORIGINS = os.getenv('CORS_ALLOWED_ORIGINS', 'http://localhost:8000').split(',')
 
 # PWA Settings
-PWA_APP_NAME = 'New PoS'
+PWA_APP_NAME = 'Hendaxis POS'
 PWA_APP_DESCRIPTION = 'Offline-First Point of Sale System'
-PWA_THEME_COLOR = '#0A0302'
-PWA_BACKGROUND_COLOR = '#ffffff'
+PWA_THEME_COLOR = '#4f46e5'
+PWA_BACKGROUND_COLOR = '#1e1e2e'
 PWA_DISPLAY = 'standalone'
 PWA_SCOPE = '/'
-PWA_START_URL = '/'
+PWA_START_URL = '/sales/pos/'
 PWA_ICONS = [
     {
-        'src': '/static/images/logo.png',
+        'src': '/static/images/icons/icon-192x192.png',
+        'sizes': '192x192',
+        'type': 'image/png',
+        'purpose': 'any maskable'
+    },
+    {
+        'src': '/static/images/icons/icon-512x512.png',
         'sizes': '512x512',
-        'type': 'image/png'
+        'type': 'image/png',
+        'purpose': 'any maskable'
     }
 ]
 PWA_SERVICE_WORKER_PATH = BASE_DIR / 'static/js/serviceworker.js'
@@ -365,3 +397,8 @@ DBBACKUP_STORAGE_OPTIONS = {
 DBBACKUP_CLEANUP_KEEP = 30
 DBBACKUP_FILENAME_TEMPLATE = '{datetime}-pos-db-backup.{extension}'
 DBBACKUP_MEDIA_FILENAME_TEMPLATE = '{datetime}-pos-media-backup.{extension}'
+
+# File and form upload size limits (25MB)
+DATA_UPLOAD_MAX_MEMORY_SIZE = 26214400  # 25 MB
+FILE_UPLOAD_MAX_MEMORY_SIZE = 26214400  # 25 MB
+

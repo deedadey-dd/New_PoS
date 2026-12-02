@@ -3,8 +3,10 @@ Inventory models for the POS system.
 Includes: Category, Product, Batch, InventoryLedger, ShopPrice
 """
 from django.db import models
-from django.core.validators import MinValueValidator
+from django.core.validators import MinValueValidator, MaxValueValidator
 from django.utils import timezone
+from django.conf import settings
+from django.core.exceptions import ValidationError
 from decimal import Decimal
 
 from apps.core.models import TenantModel, Location
@@ -210,6 +212,13 @@ class Batch(TenantModel):
             delta = self.expiry_date - timezone.now().date()
             return delta.days
         return None
+        
+    @property
+    def total_cost(self):
+        """Calculate total initial cost of the batch."""
+        if self.unit_cost is not None and self.initial_quantity is not None:
+            return self.unit_cost * self.initial_quantity
+        return Decimal('0.00')
     
     def save(self, *args, **kwargs):
         # Auto-update status based on quantity and expiry
@@ -220,6 +229,25 @@ class Batch(TenantModel):
         elif self.status in ['DEPLETED', 'EXPIRED']:
             self.status = 'AVAILABLE'
         super().save(*args, **kwargs)
+
+
+class BatchEditHistory(TenantModel):
+    """
+    Tracks metadata changes to a batch (e.g., unit cost, expiry date) for accountability.
+    """
+    batch = models.ForeignKey(Batch, on_delete=models.CASCADE, related_name='edit_history')
+    changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='batch_edits')
+    field_changed = models.CharField(max_length=50)
+    old_value = models.CharField(max_length=255, blank=True, null=True)
+    new_value = models.CharField(max_length=255, blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name_plural = 'Batch Edit Histories'
+
+    def __str__(self):
+        return f"{self.batch.batch_number} - {self.field_changed} updated by {self.changed_by}"
 
 
 class InventoryLedger(TenantModel):
@@ -235,6 +263,8 @@ class InventoryLedger(TenantModel):
         ('TRANSFER_IN', 'Transfer In'),
         ('SALE', 'Sale'),
         ('RETURN', 'Return'),
+        ('SALE_RETURN', 'Sale Return / Refund'),
+        ('SALE_VOID', 'Sale Void'),
         ('DAMAGE', 'Damage/Write-off'),
         ('PRODUCTION', 'Production'),
         ('DISPUTE_REVERSAL', 'Dispute Reversal'),
@@ -554,13 +584,17 @@ class StockAdjustment(TenantModel):
         self.review_notes = notes
         
         # Create the actual inventory ledger entry
+        adj_qty = self.quantity
+        if self.adjustment_type == 'DAMAGE' and adj_qty > 0:
+            adj_qty = -adj_qty
+
         ledger = InventoryLedger.objects.create(
             tenant=self.tenant,
             product=self.product,
             batch=self.batch,
             location=self.location,
             transaction_type=self.adjustment_type,
-            quantity=self.quantity,
+            quantity=adj_qty,
             unit_cost=self.batch.unit_cost if self.batch else None,
             notes=f"Adjustment approved by {user.get_full_name() or user.email}. Reason: {self.reason}",
             reference_type='StockAdjustment',
@@ -578,4 +612,62 @@ class StockAdjustment(TenantModel):
         self.reviewed_at = timezone.now()
         self.review_notes = notes
         self.save()
+
+
+class ProductBundle(TenantModel):
+    """
+    Product bundle containing products often bought together.
+    Created by Shop Managers / Admins.
+    """
+    name = models.CharField(max_length=255)
+    description = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_bundles'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['name']
+        unique_together = ['tenant', 'name']
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def total_items_count(self):
+        return self.items.count()
+
+
+class BundleItem(models.Model):
+    """
+    Item within a product bundle.
+    """
+    bundle = models.ForeignKey(
+        ProductBundle,
+        on_delete=models.CASCADE,
+        related_name='items'
+    )
+    product = models.ForeignKey(
+        Product,
+        on_delete=models.CASCADE,
+        related_name='bundle_items'
+    )
+    quantity = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal('1.00')
+    )
+
+    class Meta:
+        unique_together = ['bundle', 'product']
+
+    def __str__(self):
+        return f"{self.quantity} x {self.product.name} in {self.bundle.name}"
+
 

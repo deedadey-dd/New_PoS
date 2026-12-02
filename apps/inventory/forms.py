@@ -8,8 +8,60 @@ from django.core.files.uploadedfile import InMemoryUploadedFile
 from decimal import Decimal
 from io import BytesIO
 
-from .models import Category, Product, Batch, InventoryLedger, ShopPrice
+from .models import Category, Product, Batch, InventoryLedger, ShopPrice, StockAdjustment, ProductBundle, BundleItem
+from django.forms import inlineformset_factory
 from apps.core.models import Location
+
+
+class ProductBundleForm(forms.ModelForm):
+    """Form for creating/editing product bundles."""
+    
+    class Meta:
+        model = ProductBundle
+        fields = ['name', 'description', 'is_active']
+        widgets = {
+            'name': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'e.g. School Starter Pack, Bakery Kit'}),
+            'description': forms.Textarea(attrs={'class': 'form-control', 'rows': 2, 'placeholder': 'Optional bundle description'}),
+            'is_active': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not self.instance.pk:
+            self.initial['is_active'] = True
+
+
+class BaseBundleItemFormSet(forms.BaseInlineFormSet):
+    """FormSet validation for BundleItems."""
+    def clean(self):
+        super().clean()
+        if any(self.errors):
+            return
+
+        products = []
+        for form in self.forms:
+            if self.can_delete and self._should_delete_form(form):
+                continue
+            product = form.cleaned_data.get('product')
+            if product:
+                if product.id in products:
+                    raise ValidationError(f"Product '{product.name}' is listed more than once in this bundle. Please combine quantities into a single row or select distinct products.")
+                products.append(product.id)
+
+
+BundleItemFormSet = inlineformset_factory(
+    ProductBundle,
+    BundleItem,
+    formset=BaseBundleItemFormSet,
+    fields=['product', 'quantity'],
+    widgets={
+        'product': forms.Select(attrs={'class': 'form-select product-select'}),
+        'quantity': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01', 'min': '0.01'}),
+    },
+    extra=1,
+    can_delete=True
+)
+
 
 
 class CategoryForm(forms.ModelForm):
@@ -47,7 +99,7 @@ class ProductForm(forms.ModelForm):
         fields = ['sku', 'name', 'description', 'category', 'unit_of_measure', 
                   'default_selling_price', 'reorder_level', 'image', 'is_active']
         widgets = {
-            'sku': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'SKU/Barcode'}),
+            'sku': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Leave blank to auto-generate'}),
             'name': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Product Name'}),
             'description': forms.Textarea(attrs={'class': 'form-control', 'rows': 2, 'placeholder': 'Description'}),
             'category': forms.Select(attrs={'class': 'form-select'}),
@@ -64,6 +116,8 @@ class ProductForm(forms.ModelForm):
             self.fields['category'].queryset = Category.objects.filter(tenant=tenant, is_active=True)
         else:
             self.fields['category'].queryset = Category.objects.none()
+        # SKU is auto-generated if blank — make it optional at form level
+        self.fields['sku'].required = False
     
     def clean_image(self):
         """Compress uploaded image to WebP format at 150x150px (center-cropped square)."""
@@ -73,7 +127,8 @@ class ProductForm(forms.ModelForm):
             return image
         
         # If it's False (clear checkbox), or an existing unchanged file, skip
-        if image is False or not hasattr(image, 'read'):
+        from django.core.files.uploadedfile import UploadedFile
+        if image is False or not isinstance(image, UploadedFile):
             return image
         
         try:
@@ -135,6 +190,20 @@ class ProductForm(forms.ModelForm):
         if commit:
             instance.save()
         return instance
+
+class BatchUpdateForm(forms.ModelForm):
+    """Form for editing batches."""
+    
+    class Meta:
+        model = Batch
+        fields = ['batch_number', 'unit_cost', 'manufacture_date', 'expiry_date', 'notes']
+        widgets = {
+            'batch_number': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Batch/Lot Number'}),
+            'unit_cost': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01', 'min': '0'}),
+            'manufacture_date': forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}),
+            'expiry_date': forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}),
+            'notes': forms.Textarea(attrs={'class': 'form-control', 'rows': 2, 'placeholder': 'Notes'}),
+        }
 
 
 class BatchForm(forms.ModelForm):
@@ -199,10 +268,18 @@ class BatchForm(forms.ModelForm):
         
         if tenant:
             self.fields['product'].queryset = Product.objects.filter(tenant=tenant, is_active=True)
-            
-            # Only Production and Stores can receive batches
+
+            # Build allowed location types for this user
+            # Shop Managers can receive into SHOP locations if the setting allows it
+            if user and user.role and user.role.name == 'SHOP_MANAGER':
+                if tenant.shop_manager_can_receive_stock:
+                    allowed_types = ['SHOP']
+                else:
+                    allowed_types = []
+
+            # Only the allowed location types can be selected
             self.fields['location'].queryset = Location.objects.filter(
-                tenant=tenant, 
+                tenant=tenant,
                 is_active=True,
                 location_type__in=allowed_types
             )
@@ -332,6 +409,16 @@ class StockAdjustmentForm(forms.Form):
                     self.fields['location'].queryset = Location.objects.none()
             else:
                 self.fields['location'].queryset = Location.objects.filter(tenant=tenant, is_active=True)
+
+    def clean(self):
+        cleaned_data = super().clean()
+        adjustment_type = cleaned_data.get('adjustment_type')
+        quantity = cleaned_data.get('quantity')
+        
+        if adjustment_type == 'DAMAGE' and quantity is not None and quantity > 0:
+            self.add_error('quantity', "Quantity must be negative for Damage/Write-off.")
+            
+        return cleaned_data
 
 
 class ShopPriceForm(forms.ModelForm):

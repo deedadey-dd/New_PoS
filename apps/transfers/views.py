@@ -103,6 +103,13 @@ class TransferListView(LoginRequiredMixin, SortableMixin, ListView):
         except EmptyPage:
             history_transfers = paginator.page(paginator.num_pages)
         
+        base_qs = self.get_base_queryset()
+        context['summary_total_transfers'] = base_qs.count()
+        context['summary_in_transit'] = base_qs.filter(status='SENT').count()
+        context['summary_completed'] = base_qs.filter(status__in=['RECEIVED', 'CLOSED']).count()
+        context['summary_disputed'] = base_qs.filter(status__in=['DISPUTED', 'PARTIAL']).count()
+        context['summary_draft'] = base_qs.filter(status='DRAFT').count()
+        
         context['history_transfers'] = history_transfers
         context['history_paginator'] = paginator
         
@@ -399,7 +406,6 @@ class TransferReceiveView(LoginRequiredMixin, View):
                 'item': item,
                 'field': form[f'received_{item.pk}'],
                 'reason_field': form[f'reason_{item.pk}'],
-                'action_field': form[f'action_{item.pk}'],
                 'notes_field': form[f'notes_{item.pk}'],
             })
         
@@ -428,12 +434,10 @@ class TransferReceiveView(LoginRequiredMixin, View):
                 items_received[str(item.pk)] = form.cleaned_data.get(f'received_{item.pk}', 0)
                 reason = form.cleaned_data.get(f'reason_{item.pk}', '')
                 notes = form.cleaned_data.get(f'notes_{item.pk}', '')
-                action = form.cleaned_data.get(f'action_{item.pk}', 'RETURN')
                 if reason:
                     discrepancy_data[str(item.pk)] = {
                         'reason': reason,
                         'notes': notes,
-                        'action': action,
                     }
             
             try:
@@ -454,7 +458,6 @@ class TransferReceiveView(LoginRequiredMixin, View):
                     'item': item,
                     'field': form[f'received_{item.pk}'],
                     'reason_field': form[f'reason_{item.pk}'],
-                    'action_field': form[f'action_{item.pk}'],
                     'notes_field': form[f'notes_{item.pk}'],
                 })
             return render(request, self.template_name, {
@@ -579,6 +582,93 @@ def get_batch_details(request):
         })
     except Batch.DoesNotExist:
         return JsonResponse({'error': 'Batch not found'}, status=404)
+
+
+@login_required
+def api_request_summary(request):
+    """API endpoint to get aggregated summary of multiple stock requests."""
+    ids_str = request.GET.get('ids', '')
+    if not ids_str:
+        return JsonResponse({'error': 'No request IDs provided'}, status=400)
+    
+    try:
+        request_ids = [int(i) for i in ids_str.split(',') if i.strip()]
+    except ValueError:
+        return JsonResponse({'error': 'Invalid request IDs'}, status=400)
+    
+    # Query all request items belonging to these requests
+    from decimal import Decimal
+    items = StockRequestItem.objects.filter(
+        request_id__in=request_ids,
+        request__tenant=request.user.tenant
+    ).select_related('product')
+    
+    # Aggregate quantities by product
+    summary = {}
+    for item in items:
+        prod_id = item.product.id
+        if prod_id not in summary:
+            summary[prod_id] = {
+                'product_name': item.product.name,
+                'sku': item.product.sku,
+                'total_quantity': Decimal('0'),
+                'notes': set()
+            }
+        
+        summary[prod_id]['total_quantity'] += item.quantity_requested
+        if item.notes:
+            summary[prod_id]['notes'].add(item.notes)
+            
+    # Format response
+    result = []
+    for prod_id, data in summary.items():
+        result.append({
+            'product_name': data['product_name'],
+            'sku': data['sku'],
+            'total_quantity': str(data['total_quantity']),
+            'notes': ' | '.join(data['notes']) if data['notes'] else ''
+        })
+        
+    # Sort alphabetically by product name
+    result.sort(key=lambda x: x['product_name'])
+    
+    return JsonResponse({'summary': result})
+
+
+@login_required
+def api_request_detail(request, pk):
+    """API endpoint to get full details of a single stock request for modal display."""
+    stock_request = get_object_or_404(
+        StockRequest, pk=pk, tenant=request.user.tenant
+    )
+
+    if not stock_request.user_can_view(request.user):
+        return JsonResponse({'error': 'Permission denied'}, status=403)
+
+    items = []
+    for item in stock_request.items.select_related('product').all():
+        items.append({
+            'product_name': item.product.name,
+            'sku': item.product.sku or '',
+            'quantity_requested': str(item.quantity_requested),
+            'notes': item.notes or '',
+        })
+
+    data = {
+        'request_number': stock_request.request_number,
+        'status': stock_request.get_status_display(),
+        'status_code': stock_request.status,
+        'requesting_location': stock_request.requesting_location.name,
+        'supplying_location': stock_request.supplying_location.name,
+        'requested_by': stock_request.requested_by.get_full_name() or stock_request.requested_by.email,
+        'created_at': stock_request.created_at.strftime('%b %d, %Y %H:%M'),
+        'approved_at': stock_request.approved_at.strftime('%b %d, %Y %H:%M') if stock_request.approved_at else None,
+        'approved_by': (stock_request.approved_by.get_full_name() or stock_request.approved_by.email) if stock_request.approved_by else None,
+        'notes': stock_request.notes or '',
+        'items': items,
+        'detail_url': f'/transfers/requests/{stock_request.pk}/',
+    }
+    return JsonResponse(data)
 
 
 class TransferItemHistoryView(LoginRequiredMixin, ListView):
@@ -734,6 +824,24 @@ class StockRequestListView(LoginRequiredMixin, SortableMixin, ListView):
         status = self.request.GET.get('status')
         if status:
             queryset = queryset.filter(status=status)
+
+        # Filter by date range
+        date_from = self.request.GET.get('date_from')
+        date_to = self.request.GET.get('date_to')
+        if date_from:
+            queryset = queryset.filter(created_at__date__gte=date_from)
+        if date_to:
+            queryset = queryset.filter(created_at__date__lte=date_to)
+
+        # Filter by requesting location ("From") for incoming tab
+        from_location = self.request.GET.get('from_location')
+        if from_location:
+            queryset = queryset.filter(requesting_location_id=from_location)
+
+        # Filter by requester
+        requested_by = self.request.GET.get('requested_by')
+        if requested_by:
+            queryset = queryset.filter(requested_by_id=requested_by)
         
         return self.apply_sorting(queryset.select_related(
             'requesting_location', 'supplying_location', 'requested_by'
@@ -743,11 +851,31 @@ class StockRequestListView(LoginRequiredMixin, SortableMixin, ListView):
         context = super().get_context_data(**kwargs)
         context['status_choices'] = StockRequest.STATUS_CHOICES
         context['current_tab'] = self.request.GET.get('tab', 'incoming')
+
+        # Populate filter dropdowns
+        from apps.core.models import Location, User as CoreUser
+        tenant = self.request.user.tenant
+        context['all_locations'] = Location.objects.filter(tenant=tenant, is_active=True).order_by('name')
+        context['all_requestors'] = CoreUser.objects.filter(
+            tenant=tenant, is_active=True
+        ).exclude(role__name__in=['AUDITOR']).order_by('first_name', 'last_name')
+        # Preserve filter values for the template
+        context['filter_date_from'] = self.request.GET.get('date_from', '')
+        context['filter_date_to'] = self.request.GET.get('date_to', '')
+        context['filter_from_location'] = self.request.GET.get('from_location', '')
+        context['filter_requested_by'] = self.request.GET.get('requested_by', '')
         
         # Count for tabs
         user = self.request.user
         base_qs = StockRequest.objects.filter(tenant=user.tenant)
         
+        filtered_qs = self.get_queryset()
+        context['summary_total_requests'] = filtered_qs.count()
+        context['summary_pending_requests'] = filtered_qs.filter(status='PENDING').count()
+        context['summary_approved_requests'] = filtered_qs.filter(status='APPROVED').count()
+        context['summary_converted_requests'] = filtered_qs.filter(status='CONVERTED').count()
+        context['summary_rejected_requests'] = filtered_qs.filter(status='REJECTED').count()
+
         if user.role and user.role.name != 'ADMIN':
             role_location_map = {
                 'PRODUCTION_MANAGER': 'PRODUCTION',
@@ -813,8 +941,21 @@ class StockRequestCreateView(LoginRequiredMixin, View):
                 ).values_list('product_id', flat=True))
                 products = products.filter(pk__in=favorite_product_ids)
             
+            from apps.inventory.models import InventoryLedger
+            from django.db.models import Sum
+            from decimal import Decimal
+            
+            # Fetch all stock levels in one query to prevent N+1
+            product_ids = [p.id for p in products]
+            stock_data = InventoryLedger.objects.filter(
+                location=user_location,
+                product_id__in=product_ids
+            ).values('product_id').annotate(total=Sum('quantity'))
+            
+            stock_map = {item['product_id']: item['total'] or Decimal('0.00') for item in stock_data}
+            
             for product in products:
-                stock_qty = product.get_stock_at_location(user_location)
+                stock_qty = stock_map.get(product.id, Decimal('0.00'))
                 
                 if stock_qty <= product.reorder_level:
                     reorder_qty = max(product.reorder_level - stock_qty, 1)
@@ -881,12 +1022,13 @@ class StockRequestCreateView(LoginRequiredMixin, View):
                         item.request = stock_request
                         item.save()
                 
-                # Create notification for supplier
+                # Create notification and bulletin for supplier
                 stock_request._create_notification(
-                    f"New Stock Request {stock_request.request_number}",
-                    f"{stock_request.requesting_location.name} is requesting stock.",
-                    'REQUEST_NEW',
-                    stock_request.supplying_location
+                    f"New Stock Request: {stock_request.request_number}",
+                    f"{stock_request.requesting_location.name} has requested stock from {stock_request.supplying_location.name} ({stock_request.total_items} items).",
+                    'STOCK_REQUEST',
+                    stock_request.supplying_location,
+                    is_pinned=True
                 )
                 
                 messages.success(request, f"Stock Request {stock_request.request_number} created successfully!")
@@ -1016,6 +1158,122 @@ class StockRequestConvertView(LoginRequiredMixin, View):
         except Exception as e:
             messages.error(request, str(e))
             return redirect('transfers:stock_request_detail', pk=pk)
+
+
+class StockRequestCombineView(LoginRequiredMixin, View):
+    """Combine multiple pending/approved stock requests into a single draft transfer."""
+    
+    def post(self, request):
+        import json
+        from django.urls import reverse
+        from django.utils import timezone
+        
+        try:
+            # Check permission
+            role_name = request.user.role.name if request.user.role else ''
+            if role_name not in ['ADMIN', 'STORES_MANAGER']:
+                return JsonResponse({'error': 'Permission denied.'}, status=403)
+                
+            data = json.loads(request.body)
+            request_ids = data.get('request_ids', [])
+            
+            if not request_ids or len(request_ids) < 2:
+                return JsonResponse({'error': 'Please select at least two requests to combine.'}, status=400)
+                
+            # Fetch requests
+            stock_requests = StockRequest.objects.filter(
+                id__in=request_ids, 
+                tenant=request.user.tenant
+            ).select_related('requesting_location', 'supplying_location')
+            
+            if stock_requests.count() != len(request_ids):
+                return JsonResponse({'error': 'One or more requests could not be found.'}, status=400)
+                
+            # Verify they all have the same supplying and requesting location
+            first_req = stock_requests.first()
+            supplying_loc = first_req.supplying_location
+            requesting_loc = first_req.requesting_location
+            
+            for req in stock_requests:
+                if req.supplying_location != supplying_loc or req.requesting_location != requesting_loc:
+                    return JsonResponse({'error': 'All requests must be between the same source and destination locations.'}, status=400)
+                if req.status not in ['PENDING', 'APPROVED']:
+                    return JsonResponse({'error': f'Request {req.request_number} is in {req.status} status and cannot be combined.'}, status=400)
+            
+            with transaction.atomic():
+                # 1. Create the new Transfer
+                transfer = Transfer(
+                    tenant=request.user.tenant,
+                    source_location=supplying_loc,
+                    destination_location=requesting_loc,
+                    status='DRAFT',
+                    created_by=request.user,
+                    notes=f"Combined from {stock_requests.count()} requests: " + ", ".join([r.request_number for r in stock_requests])
+                )
+                transfer.save()
+                
+                # 2. Aggregate items
+                from decimal import Decimal
+                aggregated_items = {}
+                
+                for req in stock_requests:
+                    for item in req.items.all():
+                        prod_id = item.product.id
+                        if prod_id not in aggregated_items:
+                            aggregated_items[prod_id] = {
+                                'product': item.product,
+                                'quantity': Decimal('0'),
+                                'notes': set()
+                            }
+                        aggregated_items[prod_id]['quantity'] += item.quantity_requested
+                        if item.notes:
+                            aggregated_items[prod_id]['notes'].add(item.notes)
+                
+                # 3. Create TransferItems
+                for prod_id, data in aggregated_items.items():
+                    notes_str = " | ".join(data['notes'])
+                    TransferItem.objects.create(
+                        tenant=request.user.tenant,
+                        transfer=transfer,
+                        product=data['product'],
+                        quantity_requested=data['quantity'],
+                        notes=notes_str
+                    )
+                
+                # 4. Update the requests
+                now = timezone.now()
+                for req in stock_requests:
+                    req.status = 'CONVERTED'
+                    req.approved_by = request.user
+                    req.approved_at = now
+                    req.resulting_transfer = transfer
+                    req.save()
+
+                from apps.notifications.services import notify_and_bulletin
+                notify_and_bulletin(
+                    tenant=request.user.tenant,
+                    title=f"Stock Requests Combined: Transfer {transfer.transfer_number}",
+                    message=(
+                        f"{len(stock_requests)} stock requests from {first_req.requesting_location.name} "
+                        f"were combined into Transfer {transfer.transfer_number} by {request.user.get_full_name() or request.user.email}."
+                    ),
+                    notification_type='STOCK_REQUEST',
+                    target_roles=['SHOP_MANAGER', 'STORES_MANAGER', 'ADMIN'],
+                    target_locations=[first_req.requesting_location, supplying_loc],
+                    reference_type='Transfer',
+                    reference_id=transfer.pk,
+                    created_by=request.user,
+                    exclude_users=[request.user]
+                )
+            
+            return JsonResponse({
+                'success': True, 
+                'message': f'Successfully combined into Transfer {transfer.transfer_number}.',
+                'redirect_url': reverse('transfers:transfer_edit', args=[transfer.pk])
+            })
+            
+        except Exception as e:
+            return JsonResponse({'error': str(e)}, status=500)
 
 
 class StockRequestCancelView(LoginRequiredMixin, View):

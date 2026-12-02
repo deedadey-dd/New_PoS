@@ -7,17 +7,18 @@
 3. [User Roles & Permissions](#user-roles--permissions)
 4. [Dashboard](#dashboard)
 5. [Point of Sale (POS)](#point-of-sale-pos)
-6. [Inventory Management](#inventory-management)
-7. [Stock Transfers](#stock-transfers)
-8. [Stock Requests](#stock-requests)
-9. [Customer Management](#customer-management)
-10. [Cash Management](#cash-management)
-11. [Reports & Analytics](#reports--analytics)
-12. [Tracking & Audit Features](#tracking--audit-features)
-13. [Notifications](#notifications)
-14. [Settings & Administration](#settings--administration)
-15. [Subscription Management](#subscription-management)
-16. [Troubleshooting](#troubleshooting)
+6. [Refund Management & Dispatch Halt](#refund-management--dispatch-halt)
+7. [Inventory Management](#inventory-management)
+8. [Stock Transfers](#stock-transfers)
+9. [Stock Requests](#stock-requests)
+10. [Customer Management](#customer-management)
+11. [Cash Management](#cash-management)
+12. [Reports & Analytics](#reports--analytics)
+13. [Tracking & Audit Features](#tracking--audit-features)
+14. [Notifications](#notifications)
+15. [Settings & Administration](#settings--administration)
+16. [Subscription Management](#subscription-management)
+17. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -134,16 +135,20 @@ Before making sales, you must open a shift:
 1. **Search for products:**
    - Type in the search bar (supports product name or SKU)
    - Click a product to add it to the cart
+   - **Catalog Visibility & Stock Availability:** Products shown in the POS search and catalog are governed by your shop's inventory settings:
+     - When **"Hide Zero-Stock Products in POS"** is enabled, out-of-stock items are automatically excluded from view.
+     - In **Strict Sales Workflow**, if **"Show Items If Physical Stock Exists (Ignore Undispatched Quantity)"** is OFF, sellable stock is calculated as `Physical Stock − Pending Dispatch` (Committed-Reserve model for unique items). If ON, products remain visible as long as physical units sit on the shelf (Physical-Floor model for replenishable items).
 
 2. **Adjust quantities:**
    - Use **+** / **-** buttons to change quantity
    - Click the **trash icon** to remove an item
+   - The backend validates that requested quantity does not exceed the shop's sellable stock limit.
 
 3. **Apply discounts (if permitted):**
    - Enter discount percentage or amount
 
 4. **Complete the sale:**
-   - Click **Checkout**
+   - Click **Checkout** (or **Create Invoice** in Cashier/Strict workflow)
    - Enter the **amount received**
    - Select **payment method**:
      - 💵 **Cash** - Traditional cash payment
@@ -154,6 +159,20 @@ Before making sales, you must open a shift:
 5. **Print receipt:**
    - A receipt will be generated automatically
    - Click **Print** or share via WhatsApp
+
+### Strict Sales Workflow & Inventory Models
+
+In businesses utilizing the **Strict Sales Workflow** (Attendant creates invoice → Cashier receives payment → Manager dispatches goods), inventory moves through distinct operational states:
+
+1. **Attendant Creates Invoice:**
+   - Stock is validated against sellable inventory.
+   - For unique goods (`Show Physical Stock = False`), stock already committed to other pending dispatches is unavailable.
+   - For replenishable goods (`Show Physical Stock = True`), floor stock can be invoiced even if pending dispatches exceed inventory.
+2. **Cashier Receives Payment:**
+   - The sale transitions to `PENDING_DISPATCH`. Goods remain physically in the shop but are now recorded as committed customer orders.
+3. **Manager Dispatches Goods:**
+   - Physical stock is formally deducted from the inventory ledger.
+   - When `Allow Negative Stock = False`, dispatch is guarded against releasing more physical items than exist on hand.
 
 ### Payment Methods
 
@@ -186,18 +205,139 @@ At the end of your shift:
 4. Any discrepancy will be highlighted
 5. Click **Close Shift**
 
+### Sale Transaction Statuses & Lifecycle
+
+Every transaction in the system progresses through explicit operational statuses. These can be filtered using the **Status** dropdown on the **Sales History** page (`/sales/`):
+
+| Status Code | Display Name | Operational Meaning & Lifecycle Phase | Relevant Workflow |
+| :--- | :--- | :--- | :--- |
+| `PENDING` | **Pending Invoice** | Invoice created and saved by attendant at POS; awaiting cashier to collect payment. | Cashier & Strict Sales Workflow |
+| `PENDING_DISPATCH` | **Pending Dispatch** | Payment has been received and verified by Cashier; **0 items released** from shop/store so far. Inventory remains in stock. | Strict Sales Workflow |
+| `PARTIALLY_DISPATCHED` | **Partially Dispatched** | Shop Manager has released some items or partial quantities; **remaining items/quantities are still pending dispatch**. Inventory deducted only for dispatched quantities. | Strict Sales Workflow |
+| `COMPLETED` | **Completed** | In Standard Workflow: paid and released immediately at POS. In Strict Workflow: **100% of all invoice items/quantities have been dispatched**. | All Workflows |
+| `HELD` | **Dispatch Halted** | Dispatch frozen by Shop Manager due to stock shortage or customer request; awaiting Accountant partial refund approval or resumption. | Strict Sales Workflow |
+| `REFUNDED` | **Refunded** | Transaction refunded in full or undispatched portion refunded after halt. Funds disbursed via Cash, MoMo, E-Cash, or Customer Account Credit. | All Workflows |
+| `VOIDED` | **Voided** | Transaction cancelled before payment or dispatch. No financial movement took place. | All Workflows |
+
+> **Local Mobile Money (MoMo) Amount Safeguard:** Under *Shop Settings → Payment Settings*, managers can enable **"Disallow Manual Momo Amount"**. When active, the POS automatically locks the MoMo amount to the exact sale total, eliminating manual entry errors and preventing unintended change calculation.
+
+---
+
+## Refund Management & Dispatch Halt
+
+The POS system enforces a multi-tier separation-of-duties workflow for refund requests to guarantee financial integrity and accountability:
+
+```
+┌────────────────────────────────┐       ┌─────────────────────────┐       ┌─────────────────────────┐
+│     CASHIER (Strict Mode)      │       │   ACCOUNTANT / ADMIN    │       │     CASHIER ONLY        │
+│  (Requests Refund After        │ ───►  │  (Reviews, Approves,    │ ───►  │  (Disburses Funds from  │
+│   Dispatch is Halted/Complete) │       │   or Cancels Approval)  │       │   Till or Wallet)       │
+└────────────────────────────────┘       └─────────────────────────┘       └─────────────────────────┘
+```
+
+### 1. Requesting a Refund
+
+Refund requests follow strict role-based separation:
+- **Strict Sales Mode**: Only users with the **Cashier (`SHOP_CASHIER`)** role can request refunds. Shop Managers, Attendants, Accountants, and Admins cannot request refunds.
+- **Standard Sales Mode**: Shop Managers or Cashiers can initiate refund requests.
+- **Mandatory Precondition &mdash; Dispatch Must Be Halted**:
+  If an order is in `PENDING_DISPATCH` status (whether 0 items or partial items have been released), **the Cashier cannot request a refund**. The refund button displays *"Halt Dispatch Required"*. The Shop Manager must first halt the dispatch before a refund can be submitted.
+- **Reason Requirement**: A mandatory note explaining why the refund is being initiated.
+
+### 2. Strict Workflow: Dispatch Halting & Reconciliation
+
+In strict sales mode (Order → Payment → Dispatch), orders in `PENDING_DISPATCH` use a safe two-phase Halt & Settlement flow:
+1. **Halting Dispatch (Phase 1 &mdash; Dispatch Freeze)**:
+   The Shop Manager opens the dispatch modal and clicks **Halt & Settle**.
+   - Dispatching is locked to prevent any further goods from leaving the shop.
+   - **Line items are preserved intact** in the database with their dispatched and remaining quantities.
+   - The Cashier is unlocked to submit a refund request for the undispatched portion.
+2. **Cashier Initiates Refund Request**:
+   The **Cashier** submits a refund request for the undispatched value via `/sales/`.
+3. **Accountant Approval (Phase 2 &mdash; Official Settlement)**:
+   When the Accountant approves the refund request:
+   - Undispatched items are officially cancelled and the invoice settles to the dispatched goods value.
+   - The sale status updates to `COMPLETED` and `is_dispatched = True`.
+   - Any customer credit debt reduction is applied.
+   - The Cashier then disburses the refund funds.
+4. **Resuming a Halted Dispatch or Rejection**:
+   If the Accountant **rejects** the refund request, or if the Shop Manager halted by mistake and clicks **Resume**:
+   - The transaction is unlocked in `PENDING_DISPATCH`.
+   - Because items were preserved, **100% of all undispatched line items and remaining quantities are immediately available in the dispatch modal** with zero data loss.
+   - The dispatcher can immediately continue releasing the remaining goods to the customer.
+
+### 3. Refund Approval & Cancellation (Accountant & Admin)
+
+Accountants and Admins review refund requests at `/sales/refund-requests/`:
+- **Verification**: Review the original invoice, requesting cashier, reason, items, and customer details.
+- **Select Payment Method**: Select whether the refund should be paid out via **Cash**, **Mobile Money (MoMo)**, **E-Cash**, or credited to the customer's store account (**Account Credit**).
+- **Important**: Approving a refund authorizes the payout but **DOES NOT deduct funds** from the till or cash drawers. Financial deductions occur solely upon physical disbursement.
+- **Approval Cancellation**:
+  If a refund was approved erroneously or the customer changes their mind before receiving payment, an Accountant or Admin can click **Cancel Approval**. This transitions the request to `CANCELLED` and resets the sale status back to `COMPLETED`, allowing the cashier to re-request if necessary.
+
+### 4. Cashier Refund Disbursement & Till Safeguards
+
+In strict sales mode, **only the Cashier** can execute the payout to the customer:
+1. Open the **Refund Requests** menu from the sidebar or Cashier Dashboard (`/sales/refund-requests/`).
+2. Approved refunds ready for payout display a **Disburse Refund** button.
+3. **Live Navbar Balances**:
+   Navbar balances for Till Cash, MoMo, and E-Cash update in real time as disbursements take place.
+4. **Cross-Payment Refunds**:
+   Sales paid via MoMo or E-Cash can be disbursed in physical Cash from the drawer (or vice versa), reconciling accurately across all shift ledgers.
+5. **Till Balance Safeguard**:
+   Before completing disbursement, the system checks the cashier's current cash drawer or wallet balance. If the balance is less than the refund amount, a warning modal displays the current till balance, refund amount, and resulting deficit before allowing confirmation.
+6. **Negative Balances**:
+   When payouts exceed total intake, drawer and wallet balances transition cleanly into negative amounts (rendered in high-visibility red badges, e.g. `-GH₵50.00`).
+7. **Permanent Audit Trail**:
+   The system records the disbursing cashier (`paid_by`), execution timestamp (`paid_at`), and transitions status to `PAID`.
+
+### 5. Refunds & Transaction Details in History Pages Across All Channels
+
+To ensure full audit transparency and convenient review, disbursed refunds appear across all relevant payment channel histories and exports. In addition, **clicking any transaction or refund reference opens a detailed modal** rather than immediately firing the browser print dialog:
+
+- **Cash History (`/accounting/cash-history/`)**:
+  - Cash refunds appear as distinct cash outflows with their own summary metric card (`Total Cash Refunds`).
+  - Refunded sales remain visible in the **Cash Sales** tab with a high-visibility `Refunded` badge, while the payout appears in the **Cash Refunds** tab.
+  - Cash refund line items and refunded sales status are exported in both Excel and PDF statements, allowing inflows and outflows to reconcile to 0 net variance.
+  - Clicking any Sale reference or Refund reference opens the Sale Details modal with itemized lines, amounts, refund status, and a Print Receipt button.
+- **Mobile Money History (`/accounting/shop-momo/history/`)**:
+  - MoMo refunds are recorded as first-class transactions in both the web view and Excel/PDF exports with red `Refund` badges and negative amounts.
+  - Features dedicated summary metrics for **MoMo Refunds** count/amount and **Net MoMo Volume** (`Total MoMo - Refunds`).
+  - If MoMo payouts exceed gross intake, net volume cleanly displays as a negative balance in red.
+  - All sale and refund reference numbers open the transaction details modal with a Print Receipt button.
+- **Shop E-Cash History (`/payments/shops/history/` and `/accounting/shop-ecash/history/`)**:
+  - E-Cash refunds appear with red `Refund` badges, referencing the refund request number and original invoice.
+  - Outflows are deducted in the **Refunds** summary card and factored into **Net Volume**.
+  - All sale and refund reference links open the transaction details modal with the Print Receipt action.
+- **End of Day Reports (Details & Executive Management Overview)**:
+  - Cash refunds are grouped into **Financial Movements**.
+  - **Reconciliation Integrity**: Cash refunds are deducted from `expected_cash` (`opening_float + cash_sales + customer_payments - expenditures - funds_to_bank - funds_to_accountant - cash_refunds`). This ensures drawer reconciliations match physical till counts without false shortages.
+
+### Physical Stock Dispatch Guard
+
+When the global setting **Allow Negative Stock** is disabled (`allow_negative_stock = False`), the dispatch workflow guarantees that physical inventory cannot be released below zero:
+- **Validation on Release:** When a Shop Manager clicks *Full Dispatch* or *Partial Dispatch*, the system compares the requested release quantity against the physical stock currently on hand in the shop.
+- **Stock Depletion Handling:** In shops configured with the *Physical-Floor Model* (`show_items_with_physical_stock_in_pos = True`), floor attendants may sell goods to walk-in customers while prior orders remain in `PENDING_DISPATCH`. If physical stock is insufficient when the earlier customer arrives:
+  1. The system blocks dispatching the missing units with a clear error: *"Cannot dispatch X units. Only Y units physically available in stock."*
+  2. The manager can execute a **Partial Dispatch** for available units.
+  3. The manager creates a **Stock Request** or receives an incoming **Stock Transfer** from central stores to replenish the balance.
+  4. Once replenished, the manager completes the remaining dispatch. Alternatively, the order can be halted using *Halt & Settle* to issue an accountant-approved refund.
+
 ---
 
 ## Inventory Management
 
 ### Products
 
-#### Viewing Products
+#### Viewing Products & Role-Based Scoping
 1. Go to **Inventory → Products**
 2. Use filters to find products:
    - Search by name or SKU
    - Filter by category
    - Filter by low stock
+3. Click on a product to view the **Product Detail Page**:
+   - **Role-Based Location Scoping:** To protect branch confidentiality, **Shop Managers** are strictly restricted to their assigned shop location. They only see batches, stock valuation, movement ledgers, and pending dispatches for their assigned shop. Organization-wide roles (**Admin, Stores Manager, Accountant, Auditor**) can toggle between individual shops or view all locations combined.
+   - **Pending Dispatch KPI:** Displays the exact quantity of products that have been sold and paid for but are awaiting customer release.
 
 #### Creating a Product
 1. Click **Add Product**
@@ -328,6 +468,20 @@ View the transfer history of individual products across all locations:
    - **Date Range** — filter by transfer date
    - **Status** — filter by transfer status
 3. View details including quantities sent/received and any discrepancies
+
+### Stock Adjustments & Approval Workflow
+
+Stock adjustments allow manual correction of inventory levels due to counting errors, damages, or discrepancies:
+- **Location Permissions:**
+  - **Shop Managers** can only adjust stock for their assigned shop location.
+  - **Stores Managers** can request adjustments for any location, but cross-location adjustments require approval.
+- **Workflow:**
+  1. Navigate to **Inventory → Adjustment** (`/inventory/stock/adjustment/`).
+  2. Select the **Location** and **Product**. The current available stock is displayed.
+  3. Enter the **Adjustment Quantity** (positive to add, negative to deduct) and select a **Reason**.
+  4. Click **Submit Adjustment**.
+  5. For cross-location adjustments, the record enters `PENDING` status. The Shop Manager must review and approve or reject it under **Adjustment History**.
+- **Accountant & Auditor Alerts:** Every stock adjustment (standard or cross-location) automatically generates an in-app notification and posts to the accountant/auditor bulletin board for immediate financial oversight and variance auditing.
 
 ### Stock Write-Offs
 
@@ -637,6 +791,54 @@ A dedicated **Stock Alerts** panel appears in the sidebar showing:
    - Organization name
    - Currency symbol
    - Contact information
+   - **Allow Negative Stock (`allow_negative_stock`):** Controls whether physical inventory can fall below zero. Setting to **False** guarantees ledger integrity and blocks any sale or dispatch of non-existent physical stock.
+
+### Shop Settings & POS Display Preferences
+
+Each shop manager or administrator can configure hardware, receipt formatting, and sales screen behavior under **Inventory / Sales → Shop Settings** (`/sales/shop-settings/`):
+- **Printer Configuration:** Thermal 80mm, Thermal 58mm, A4, A5, or No Print.
+- **Receipt Customization:** Header/footer notes, return policy, and customer name/phone visibility.
+- **Hide Zero-Stock Products in POS (`hide_zero_stock_in_pos`):** Hides out-of-stock products from the POS search and catalog grid to keep attendants focused on sellable inventory.
+- **Show Items If Physical Stock Exists (Ignore Undispatched Quantity) (`show_items_with_physical_stock_in_pos`):** Secondary toggle that determines whether "sellable stock" is evaluated as floor units or net available units (physical minus pending dispatch).
+
+### Inventory Availability Controls & Strict Workflow Settings
+
+In retail organizations operating with multiple branches, different shops sell different types of inventory. HendAxis POS supports tailored workflows for both unique and fast-moving replenishable goods:
+
+#### 1. Scenario A: Committed-Reserve Model (Unique / Bespoke Goods)
+- **Business Profile:** Furniture showrooms, custom electronics, artwork, high-value luxury goods where each sold unit is distinct and cannot be substituted.
+- **Settings:**
+  - Global `Allow Negative Stock = False`
+  - Shop `Hide Zero-Stock Products in POS = True`
+  - Shop `Show Items If Physical Stock Exists = False`
+- **Behavior:**
+  - `Sellable Stock = Physical Stock − Pending Dispatch`.
+  - Once a sale is paid for, it enters `PENDING_DISPATCH`. The units are immediately reserved and deducted from sellable stock.
+  - If physical stock equals pending dispatch, sellable stock is 0. The product is hidden from POS, and attempts to create new invoices are rejected by backend validation.
+  - Reserved items remain protected until the customer collects them.
+
+#### 2. Scenario B: Physical-Floor Model (Replenishable / Fast-Moving Goods)
+- **Business Profile:** Supermarkets, grocery stores, pharmacies, hardware and building supplies where goods are regularly replenished. Customers may pay in advance for delayed pickup, but attendants need to keep selling floor stock to active walk-in buyers.
+- **Settings:**
+  - Global `Allow Negative Stock = False`
+  - Shop `Hide Zero-Stock Products in POS = True`
+  - Shop `Show Items If Physical Stock Exists = True`
+- **Behavior:**
+  - `Sellable Stock = Physical Stock`.
+  - Attendants can continue selling and creating invoices as long as physical stock is sitting on the floor, even if `Physical Stock − Pending Dispatch` is negative.
+  - **Protected by Dispatch Guard:** When the earlier customer arrives, the manager cannot dispatch into negative stock. The manager dispatches what is on hand, and receives an incoming **Stock Transfer** or batch to fulfill the remainder.
+
+#### Summary Comparison Matrix
+
+| Feature / Behavior | Scenario A: Committed-Reserve | Scenario B: Physical-Floor | Scenario C: Backorder / Pre-Sales |
+| :--- | :--- | :--- | :--- |
+| **Inventory Nature** | Unique, one-off, bespoke items | Fungible, replenishable commodities | Pre-orders, dropshipping |
+| **Global `Allow Negative Stock`** | `False` | `False` | `True` |
+| **Shop `Hide Zero-Stock in POS`** | `True` | `True` | `False` |
+| **Shop `Show Physical Stock`** | `False` | `True` | `Any` |
+| **Sellable Stock Formula** | `Physical − Pending Dispatch` | `Physical Stock` | Unbounded |
+| **POS Display** | Hides when all on-hand units reserved | Displays as long as floor stock > 0 | Always visible |
+| **Dispatch Action** | Dispatches reserved stock | Guarded against physical stock deficit | Unrestricted |
 
 ### Payment Provider (Admin Only)
 

@@ -71,7 +71,7 @@
                     {% for att in attendants %}
                     <option value="{{ att.pk }}"
                         {% if selected_attendant == att.pk|stringformat:"i" %}selected{% endif %}>
-                        {{ att.get_full_name|default:att.email }}</option>
+                        {% if att %}{{ att.get_full_name|default:att.email }}{% else %}-{% endif %}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -92,6 +92,12 @@
                 <a href="?" class="btn btn-outline-secondary">
                     <i class="bi bi-x-lg"></i>
                 </a>
+            </div>
+            <div class="col-12 mt-2">
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" id="hideZeroSales" name="hide_zero_sales" value="true" {% if hide_zero_sales %}checked{% endif %} onchange="this.form.submit()">
+                    <label class="form-check-label text-muted small" for="hideZeroSales">Hide days with zero sales on chart & table</label>
+                </div>
             </div>
         </form>
     </div>
@@ -139,6 +145,18 @@
         </div>
     </div>
 </div>
+
+<!-- Chart Section -->
+{% if sales_by_day %}
+<div class="card mb-4 border-0 shadow-sm rounded-4">
+    <div class="card-body">
+        <h5 class="card-title mb-3 text-muted"><i class="bi bi-graph-up text-primary me-2"></i>Sales Trend</h5>
+        <div style="position: relative; height: 250px; width: 100%;">
+            <canvas id="salesTrendChart"></canvas>
+        </div>
+    </div>
+</div>
+{% endif %}
 
 <!-- Collapsible Report Sections -->
 <div class="accordion" id="shopReportAccordion">
@@ -371,4 +389,122 @@
 
 </div>
 {% endif %}
+{% block extra_js %}
+{% if sales_by_day %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+document.addEventListener("DOMContentLoaded", function() {
+    var ctx = document.getElementById('salesTrendChart').getContext('2d');
+    
+    var rawData = [
+        {% for day in sales_by_day %}
+        { isoDate: "{{ day.created_at__date|date:'Y-m-d' }}", revenue: {{ day.revenue|stringformat:"f" }} },
+        {% endfor %}
+    ];
+    rawData.reverse();
+
+    var DAY_ABBR = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+    var MONTH_ABBR = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+    // Build labels: Chart.js supports array labels for multi-line ticks
+    var labels = rawData.map(function(item, i) {
+        var d = new Date(item.isoDate + 'T00:00:00');
+        var dayAbbr = DAY_ABBR[d.getDay()];
+        var dayNum  = d.getDate();
+        var isMonthStart = dayNum === 1;
+
+        // First line: day abbr  |  Second line: day number or "MMM 1" on month-start
+        if (isMonthStart) {
+            return [dayAbbr, MONTH_ABBR[d.getMonth()]];
+        }
+        return [dayAbbr, String(dayNum)];
+    });
+
+    var data = rawData.map(function(item) { return item.revenue; });
+    
+    var salesChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: 'Revenue',
+                data: data,
+                backgroundColor: 'rgba(54, 162, 235, 0.1)',
+                borderColor: 'rgba(54, 162, 235, 1)',
+                borderWidth: 2,
+                pointBackgroundColor: rawData.map(function(item) {
+                    var d = new Date(item.isoDate + 'T00:00:00');
+                    return d.getDate() === 1 ? 'rgba(255, 99, 132, 1)' : 'rgba(54, 162, 235, 1)';
+                }),
+                pointRadius: rawData.map(function(item) {
+                    var d = new Date(item.isoDate + 'T00:00:00');
+                    return d.getDate() === 1 ? 5 : 3;
+                }),
+                fill: true,
+                tension: 0.3
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                x: {
+                    ticks: {
+                        font: function(ctx) {
+                            // Bold the month label (second line when day==1)
+                            return { size: 11 };
+                        },
+                        color: function(ctx) {
+                            // Make month-start labels stand out
+                            if (!rawData[ctx.index]) return '#666';
+                            var d = new Date(rawData[ctx.index].isoDate + 'T00:00:00');
+                            return d.getDate() === 1 ? '#e74c3c' : '#555';
+                        },
+                        maxRotation: 0,
+                        minRotation: 0,
+                        autoSkip: false
+                    },
+                    grid: {
+                        color: function(ctx) {
+                            if (!rawData[ctx.index]) return 'rgba(0,0,0,0.05)';
+                            var d = new Date(rawData[ctx.index].isoDate + 'T00:00:00');
+                            return d.getDate() === 1 ? 'rgba(231, 76, 60, 0.3)' : 'rgba(0,0,0,0.05)';
+                        }
+                    }
+                },
+                y: {
+                    beginAtZero: true,
+                    ticks: {
+                        callback: function(value) {
+                            return '{{ currency_symbol }}' + value.toLocaleString();
+                        }
+                    }
+                }
+            },
+            plugins: {
+                legend: {
+                    display: false
+                },
+                tooltip: {
+                    callbacks: {
+                        title: function(items) {
+                            var idx = items[0].dataIndex;
+                            if (!rawData[idx]) return '';
+                            var d = new Date(rawData[idx].isoDate + 'T00:00:00');
+                            var days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+                            return days[d.getDay()] + ', ' + MONTH_ABBR[d.getMonth()] + ' ' + d.getDate() + ' ' + d.getFullYear();
+                        },
+                        label: function(context) {
+                            return ' Revenue: {{ currency_symbol }}' + context.parsed.y.toLocaleString();
+                        }
+                    }
+                }
+            }
+        }
+    });
+});
+</script>
+{% endif %}
+{% endblock %}
+
 {% endblock %}

@@ -16,8 +16,10 @@ urlpatterns = [
     path('cash-transfers/<int:pk>/cancel/', views.CashTransferCancelView.as_view(), name='cash_transfer_cancel'),
     path('cash-transfers/<int:pk>/receipt/', views.CashTransferReceiptView.as_view(), name='cash_transfer_receipt'),
     path('api/cash-transfers/<int:pk>/detail/', views.api_cash_transfer_detail, name='api_cash_transfer_detail'),
+    path('cash-history/', views.CashHistoryView.as_view(), name='cash_history'),
 
     # Excel Exports
+    path('cash-history/export/', views.CashHistoryExportView.as_view(), name='cash_history_export'),
     path('cash-transfers/export/', views.CashTransferExportView.as_view(), name='cash_transfer_export'),
     path('sales-report/export/', views.SalesReportExportView.as_view(), name='sales_report_export'),
     path('price-history/export/', views.PriceHistoryExportView.as_view(), name='price_history_export'),
@@ -26,12 +28,20 @@ urlpatterns = [
     path('digital-confirmations/', views.DigitalPaymentConfirmationView.as_view(), name='digital_confirmations'),
     path('bank-transfers/new/', views.BankTransferCreateView.as_view(), name='bank_transfer_create'),
     path('bank-transfers/<int:pk>/receipt/', views.BankTransferReceiptView.as_view(), name='bank_transfer_receipt'),
+    path('bank-history/', views.BankHistoryListView.as_view(), name='bank_history'),
+    path('bank-history/export/', views.BankHistoryExportView.as_view(), name='bank_history_export'),
     
     # Shop Local Momo Withdrawals
     path('shop-momo/', views.ShopMomoListView.as_view(), name='shop_momo_list'),
     path('shop-momo/<int:shop_id>/withdraw/', views.ShopMomoWithdrawView.as_view(), name='shop_momo_withdraw'),
     path('shop-momo/history/', views.ShopMomoHistoryView.as_view(), name='shop_momo_history'),
     path('shop-momo/history/export/', views.ShopMomoExportView.as_view(), name='shop_momo_export'),
+
+    # Shop E-Cash Withdrawals
+    path('shop-ecash/', views.ShopEcashListView.as_view(), name='shop_ecash_list'),
+    path('shop-ecash/<int:shop_id>/withdraw/', views.ShopEcashWithdrawView.as_view(), name='shop_ecash_withdraw'),
+    path('shop-ecash/history/', views.ShopEcashHistoryView.as_view(), name='shop_ecash_history'),
+    path('shop-ecash/history/export/', views.ShopEcashExportView.as_view(), name='shop_ecash_export'),
 
     # Expenditures
     path('expenditures/', views.ExpenditureListView.as_view(), name='expenditure_list'),

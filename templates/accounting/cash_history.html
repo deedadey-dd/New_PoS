@@ -1,0 +1,1008 @@
+{% extends 'base.html' %}
+{% load static %}
+{% load humanize %}
+
+{% block title %}Cash History{% endblock %}
+
+{% block extra_css %}
+<style>
+.summary-card-mini {
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.summary-card-mini:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 .5rem 1rem rgba(0,0,0,.08) !important;
+}
+.summary-icon-box {
+    width: 44px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    font-size: 1.25rem;
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+    <!-- Header -->
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2 class="fw-bold mb-0">
+                <i class="bi bi-cash me-2 text-success"></i>Cash History
+            </h2>
+            <p class="text-muted mb-0">
+                Detailed ledger of physical cash transactions at your location.
+            </p>
+        </div>
+        
+        <div class="d-flex gap-2 align-items-center">
+            <div class="dropdown">
+                <button class="btn btn-outline-success dropdown-toggle rounded-pill px-3" type="button" id="exportDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+                    <i class="bi bi-download me-1"></i>Export
+                </button>
+                <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="exportDropdown">
+                    <li>
+                        <a class="dropdown-item text-success" href="{% url 'accounting:cash_history_export' %}?{{ request.GET.urlencode }}&format=excel">
+                            <i class="bi bi-file-earmark-excel me-2"></i>Export as Excel
+                        </a>
+                    </li>
+                    <li>
+                        <a class="dropdown-item text-danger" href="{% url 'accounting:cash_history_export' %}?{{ request.GET.urlencode }}&format=pdf">
+                            <i class="bi bi-file-earmark-pdf me-2"></i>Export as PDF
+                        </a>
+                    </li>
+                </ul>
+            </div>
+            
+            <a href="{% url 'accounting:cash_transfer_create' %}" class="btn btn-success rounded-pill px-4 fw-bold">
+                <i class="bi bi-arrow-left-right me-1"></i>Transfer Cash
+            </a>
+        </div>
+    </div>
+
+    <!-- Summary Cards -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-lg">
+            <div class="card border-0 shadow-sm rounded-4 h-100 summary-card-mini bg-white">
+                <div class="card-body p-3">
+                    <div class="d-flex align-items-center justify-content-between">
+                        <div>
+                            <span class="text-muted small fw-semibold text-uppercase d-block mb-1">Cash Sales</span>
+                            <h4 class="fw-bold mb-0 text-success">{{ currency_symbol }}{{ total_cash_sales|floatformat:2|intcomma }}</h4>
+                            <span class="badge bg-success-subtle text-success rounded-pill mt-1" style="font-size: 0.72rem;">
+                                {{ sale_count }} sale{{ sale_count|pluralize }}
+                            </span>
+                        </div>
+                        <div class="summary-icon-box bg-success-subtle text-success">
+                            <i class="bi bi-cart-check"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg">
+            <div class="card border-0 shadow-sm rounded-4 h-100 summary-card-mini bg-white">
+                <div class="card-body p-3">
+                    <div class="d-flex align-items-center justify-content-between">
+                        <div>
+                            <span class="text-muted small fw-semibold text-uppercase d-block mb-1">Customer Payments</span>
+                            <h4 class="fw-bold mb-0 text-primary">{{ currency_symbol }}{{ total_customer_cash|floatformat:2|intcomma }}</h4>
+                            <span class="badge bg-primary-subtle text-primary rounded-pill mt-1" style="font-size: 0.72rem;">
+                                Credit settlements
+                            </span>
+                        </div>
+                        <div class="summary-icon-box bg-primary-subtle text-primary">
+                            <i class="bi bi-person-check"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg">
+            <div class="card border-0 shadow-sm rounded-4 h-100 summary-card-mini bg-white">
+                <div class="card-body p-3">
+                    <div class="d-flex align-items-center justify-content-between">
+                        <div>
+                            <span class="text-muted small fw-semibold text-uppercase d-block mb-1">Cash Refunds</span>
+                            <h4 class="fw-bold mb-0 text-danger">-{{ currency_symbol }}{{ total_cash_refunds|floatformat:2|intcomma }}</h4>
+                            <span class="badge bg-danger-subtle text-danger rounded-pill mt-1" style="font-size: 0.72rem;">
+                                {{ cash_refunds_count|default:0 }} refund{{ cash_refunds_count|pluralize }}
+                            </span>
+                        </div>
+                        <div class="summary-icon-box bg-danger-subtle text-danger">
+                            <i class="bi bi-arrow-counterclockwise"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg">
+            <div class="card border-0 shadow-sm rounded-4 h-100 summary-card-mini bg-white">
+                <div class="card-body p-3">
+                    <div class="d-flex align-items-center justify-content-between">
+                        <div>
+                            <span class="text-muted small fw-semibold text-uppercase d-block mb-1">Cash Deposited</span>
+                            <h4 class="fw-bold mb-0 text-warning">{{ currency_symbol }}{{ total_transferred|floatformat:2|intcomma }}</h4>
+                            <span class="badge bg-warning-subtle text-warning rounded-pill mt-1" style="font-size: 0.72rem;">
+                                Transferred to bank/acct
+                            </span>
+                        </div>
+                        <div class="summary-icon-box bg-warning-subtle text-warning">
+                            <i class="bi bi-bank"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg">
+            <div class="card border-0 shadow-sm rounded-4 h-100 summary-card-mini bg-white {% if net_cash_balance < 0 %}border border-danger border-opacity-50{% endif %}">
+                <div class="card-body p-3">
+                    <div class="d-flex align-items-center justify-content-between">
+                        <div>
+                            <span class="text-muted small fw-semibold text-uppercase d-block mb-1">Net Cash Position</span>
+                            <h4 class="fw-bold mb-0 {% if net_cash_balance < 0 %}text-danger{% else %}text-info{% endif %}">
+                                {% if net_cash_balance < 0 %}-{{ currency_symbol }}{{ net_cash_balance|stringformat:'.2f'|slice:'1:' }}{% else %}{{ currency_symbol }}{{ net_cash_balance|floatformat:2|intcomma }}{% endif %}
+                            </h4>
+                            <span class="badge {% if net_cash_balance < 0 %}bg-danger-subtle text-danger{% else %}bg-info-subtle text-info{% endif %} rounded-pill mt-1" style="font-size: 0.72rem;">
+                                {% if net_cash_balance < 0 %}Deficit{% else %}Inflow - Outflow{% endif %}
+                            </span>
+                        </div>
+                        <div class="summary-icon-box {% if net_cash_balance < 0 %}bg-danger-subtle text-danger{% else %}bg-info-subtle text-info{% endif %}">
+                            <i class="bi bi-wallet2"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filters Card -->
+    <div class="card mb-4 border-0 shadow-sm rounded-4">
+        <div class="card-body">
+            <form method="get" class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold text-muted">From Date</label>
+                    <input type="date" name="date_from" class="form-control rounded-3" value="{{ date_from|default:'' }}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold text-muted">To Date</label>
+                    <input type="date" name="date_to" class="form-control rounded-3" value="{{ date_to|default:'' }}">
+                </div>
+                {% if is_full_view %}
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold text-muted">Shop</label>
+                    <select name="shop" class="form-select rounded-3">
+                        <option value="">All Shops</option>
+                        {% for s in shops %}
+                        <option value="{{ s.pk }}" {% if selected_shop == s.pk|stringformat:"i" %}selected{% endif %}>
+                            {{ s.name }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% endif %}
+                <div class="col-md-3 d-flex align-items-end gap-2">
+                    <button type="submit" class="btn btn-success rounded-3 flex-grow-1 fw-bold">
+                        <i class="bi bi-filter me-1"></i>Filter
+                    </button>
+                    <a href="?" class="btn btn-outline-secondary rounded-3">
+                        <i class="bi bi-arrow-counterclockwise"></i>
+                    </a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <ul class="nav nav-pills mb-4 gap-2" id="cashHistoryTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active rounded-pill px-4 fw-bold" id="sales-tab" data-bs-toggle="pill" data-bs-target="#sales-pane" type="button" role="tab" aria-controls="sales-pane" aria-selected="true">
+                <i class="bi bi-receipt me-1"></i>Cash Sales ({{ cash_sales.count|default:0 }})
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link rounded-pill px-4 fw-bold" id="payments-tab" data-bs-toggle="pill" data-bs-target="#payments-pane" type="button" role="tab" aria-controls="payments-pane" aria-selected="false">
+                <i class="bi bi-person-check me-1"></i>Customer Payments
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link rounded-pill px-4 fw-bold" id="transfers-tab" data-bs-toggle="pill" data-bs-target="#transfers-pane" type="button" role="tab" aria-controls="transfers-pane" aria-selected="false">
+                <i class="bi bi-arrow-left-right me-1"></i>Transfers ({{ cash_transfers.count|default:0 }})
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link rounded-pill px-4 fw-bold" id="refunds-tab" data-bs-toggle="pill" data-bs-target="#refunds-pane" type="button" role="tab" aria-controls="refunds-pane" aria-selected="false">
+                <i class="bi bi-arrow-counterclockwise me-1"></i>Cash Refunds ({{ cash_refunds_count|default:0 }})
+            </button>
+        </li>
+    </ul>
+
+    <!-- Tab Content -->
+    <div class="tab-content" id="cashHistoryTabsContent">
+        <!-- Cash Sales Pane -->
+        <div class="tab-pane fade show active" id="sales-pane" role="tabpanel" aria-labelledby="sales-tab" tabindex="0">
+            <div class="card shadow-sm border-0 rounded-4">
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                          <thead class="table-light">
+                            <tr>
+                              <th class="ps-4">Date & Time</th>
+                              <th>Invoice Number</th>
+                              <th>Attendant</th>
+                              <th>Shop</th>
+                              <th>Payment Method</th>
+                              <th class="text-end pe-4">Total ({{ currency_symbol }})</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {% for sale in cash_sales %}
+                            <tr>
+                              <td class="ps-4">
+                                <div class="d-flex flex-column">
+                                  <span class="fw-medium">{{ sale.created_at|date:"M d, Y" }}</span>
+                                  <span class="text-muted small">{{ sale.created_at|date:"h:i A" }}</span>
+                                </div>
+                              </td>
+                              <td>
+                                <div class="d-flex align-items-center">
+                                    <i class="bi bi-receipt me-2 text-muted"></i>
+                                    <a href="#" class="text-decoration-none fw-semibold sale-detail-link" data-sale-id="{{ sale.pk }}">
+                                        {{ sale.sale_number }}
+                                    </a>
+                                </div>
+                              </td>
+                              <td>{% if sale.attendant %}{{ sale.attendant.get_full_name|default:sale.attendant.email }}{% else %}-{% endif %}</td>
+                              <td>{{ sale.shop.name|default:"-" }}</td>
+                              <td>
+                                {% if sale.payment_method == 'MIXED' %}
+                                  <span class="badge bg-info-light text-info">Mixed (Cash portion: {{ currency_symbol }}{{ sale.amount_paid|floatformat:"2g" }})</span>
+                                {% else %}
+                                  <span class="badge bg-success-light text-success">Cash</span>
+                                {% endif %}
+                                {% if sale.status == 'REFUNDED' %}
+                                  <span class="badge bg-danger-subtle text-danger ms-1">Refunded</span>
+                                {% endif %}
+                              </td>
+                              <td class="text-end pe-4">
+                                {% if sale.payment_method == 'MIXED' %}
+                                  <span class="fw-bold text-success">+{{ sale.amount_paid|floatformat:"2g" }}</span>
+                                {% else %}
+                                  <span class="fw-bold text-success">+{{ sale.total|floatformat:"2g" }}</span>
+                                {% endif %}
+                              </td>
+                            </tr>
+                            {% empty %}
+                            <tr>
+                              <td colspan="6" class="text-center py-5 text-muted">
+                                <i class="bi bi-inbox fs-1 d-block mb-3"></i>
+                                <h5>No Cash Sales Found</h5>
+                                <p class="mb-0">There are no completed cash sales matching the filters.</p>
+                              </td>
+                            </tr>
+                            {% endfor %}
+                          </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Customer Payments Pane -->
+        <div class="tab-pane fade" id="payments-pane" role="tabpanel" aria-labelledby="payments-tab" tabindex="0">
+            <div class="card shadow-sm border-0 rounded-4">
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                          <thead class="table-light">
+                            <tr>
+                              <th class="ps-4">Date & Time</th>
+                              <th>Customer</th>
+                              <th>Description</th>
+                              <th>Performed By</th>
+                              <th class="text-end pe-4">Amount Paid ({{ currency_symbol }})</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {% for ct in cash_customer_payments %}
+                            <tr>
+                              <td class="ps-4">
+                                <div class="d-flex flex-column">
+                                  <span class="fw-medium">{{ ct.created_at|date:"M d, Y" }}</span>
+                                  <span class="text-muted small">{{ ct.created_at|date:"h:i A" }}</span>
+                                </div>
+                              </td>
+                              <td>
+                                <div class="d-flex align-items-center">
+                                    <i class="bi bi-person-fill me-2 text-muted"></i>
+                                    <span class="fw-semibold">{{ ct.customer.name }}</span>
+                                </div>
+                              </td>
+                              <td>{{ ct.description }}</td>
+                              <td>{% if ct.performed_by %}{{ ct.performed_by.get_full_name|default:ct.performed_by.email }}{% else %}-{% endif %}</td>
+                              <td class="text-end pe-4 fw-bold text-success">
+                                +{{ ct.amount|floatformat:"2g" }}
+                              </td>
+                            </tr>
+                            {% empty %}
+                            <tr>
+                              <td colspan="5" class="text-center py-5 text-muted">
+                                <i class="bi bi-inbox fs-1 d-block mb-3"></i>
+                                <h5>No Cash Account Payments Found</h5>
+                                <p class="mb-0">No cash debt payments on customer accounts recorded.</p>
+                              </td>
+                            </tr>
+                            {% endfor %}
+                          </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Cash Transfers Pane -->
+        <div class="tab-pane fade" id="transfers-pane" role="tabpanel" aria-labelledby="transfers-tab" tabindex="0">
+            <div class="card shadow-sm border-0 rounded-4">
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                          <thead class="table-light">
+                            <tr>
+                              <th class="ps-4">Date & Time</th>
+                              <th>Transfer Number</th>
+                              <th>Type</th>
+                              <th>From User</th>
+                              <th>To User</th>
+                              <th>Status</th>
+                              <th class="text-end pe-4">Amount ({{ currency_symbol }})</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {% for transfer in cash_transfers %}
+                            <tr>
+                              <td class="ps-4">
+                                <div class="d-flex flex-column">
+                                  <span class="fw-medium">{{ transfer.created_at|date:"M d, Y" }}</span>
+                                  <span class="text-muted small">{{ transfer.created_at|date:"h:i A" }}</span>
+                                </div>
+                              </td>
+                              <td>
+                                <a href="#" class="text-decoration-none fw-semibold transfer-detail-link" data-transfer-id="{{ transfer.pk }}">
+                                    {{ transfer.transfer_number }}
+                                </a>
+                              </td>
+                              <td>
+                                {% if transfer.transfer_type == 'DEPOSIT' %}
+                                  <span class="badge bg-primary">Deposit / Transfer</span>
+                                {% else %}
+                                  <span class="badge bg-info">Bank Transfer</span>
+                                {% endif %}
+                              </td>
+                              <td>{% if transfer.from_user %}{{ transfer.from_user.get_full_name|default:transfer.from_user.email }}{% else %}-{% endif %}</td>
+                              <td>
+                                {% if transfer.to_user %}
+                                  {% if transfer.to_user %}{{ transfer.to_user.get_full_name|default:transfer.to_user.email }}{% else %}-{% endif %}
+                                {% else %}
+                                  Bank Account
+                                {% endif %}
+                              </td>
+                              <td>
+                                {% if transfer.status == 'CONFIRMED' %}
+                                  <span class="badge bg-success">Confirmed</span>
+                                {% elif transfer.status == 'PENDING' %}
+                                  <span class="badge bg-warning text-dark">Pending</span>
+                                {% else %}
+                                  <span class="badge bg-danger">Cancelled</span>
+                                {% endif %}
+                              </td>
+                              <td class="text-end pe-4 fw-bold {% if transfer.from_user == request.user %}text-danger{% else %}text-success{% endif %}">
+                                {% if transfer.from_user == request.user %}-{% else %}+{% endif %}{{ transfer.amount|floatformat:"2g" }}
+                              </td>
+                            </tr>
+                            {% empty %}
+                            <tr>
+                              <td colspan="7" class="text-center py-5 text-muted">
+                                <i class="bi bi-inbox fs-1 d-block mb-3"></i>
+                                <h5>No Transfers Found</h5>
+                                <p class="mb-0">There are no cash transfers recorded matching the filters.</p>
+                              </td>
+                            </tr>
+                            {% endfor %}
+                          </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Cash Refunds Pane -->
+        <div class="tab-pane fade" id="refunds-pane" role="tabpanel" aria-labelledby="refunds-tab" tabindex="0">
+            <div class="card shadow-sm border-0 rounded-4">
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                          <thead class="table-light">
+                            <tr>
+                              <th class="ps-4">Disbursed At</th>
+                              <th>Refund Number</th>
+                              <th>Sale Number</th>
+                              <th>Customer</th>
+                              <th>Disbursed By</th>
+                              <th>Notes / Reference</th>
+                              <th class="text-end pe-4">Amount Refunded ({{ currency_symbol }})</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {% for rf in cash_refund_payouts %}
+                            <tr>
+                              <td class="ps-4">
+                                <div class="d-flex flex-column">
+                                  <span class="fw-semibold">{% if rf.paid_at %}{{ rf.paid_at|date:"M d, Y" }}{% else %}{{ rf.created_at|date:"M d, Y" }}{% endif %}</span>
+                                  <small class="text-muted">{% if rf.paid_at %}{{ rf.paid_at|date:"H:i" }}{% else %}{{ rf.created_at|date:"H:i" }}{% endif %}</small>
+                                </div>
+                              </td>
+                              <td>
+                                <a href="#" class="text-decoration-none sale-detail-link" data-sale-id="{{ rf.sale.pk }}" title="View Transaction Details">
+                                  <span class="badge bg-secondary-subtle text-secondary font-monospace">{{ rf.refund_number }}</span>
+                                </a>
+                              </td>
+                              <td>
+                                <a href="#" class="text-decoration-none fw-semibold text-primary font-monospace sale-detail-link" data-sale-id="{{ rf.sale.pk }}" title="View Transaction Details">
+                                  {{ rf.sale.sale_number }}
+                                </a>
+                              </td>
+                              <td>
+                                {% if rf.sale.customer %}
+                                  <span class="fw-medium text-dark">{{ rf.sale.customer.name }}</span>
+                                {% elif rf.sale.customer_name %}
+                                  <span class="fw-medium text-dark">{{ rf.sale.customer_name }}</span>
+                                {% else %}
+                                  <span class="text-muted small">Walk-in</span>
+                                {% endif %}
+                              </td>
+                              <td>
+                                {% if rf.paid_by %}
+                                  <span class="small text-dark">{{ rf.paid_by.get_full_name|default:rf.paid_by.email }}</span>
+                                {% else %}
+                                  <span class="small text-muted">-</span>
+                                {% endif %}
+                              </td>
+                              <td>
+                                <span class="small text-muted">{{ rf.payout_notes|default:rf.reason|truncatechars:40 }}</span>
+                              </td>
+                              <td class="text-end pe-4">
+                                <span class="fw-bold text-danger">-{{ currency_symbol }}{{ rf.refund_amount|floatformat:2|intcomma }}</span>
+                              </td>
+                            </tr>
+                            {% empty %}
+                            <tr>
+                              <td colspan="7" class="text-center py-5 text-muted">
+                                <i class="bi bi-inbox fs-1 d-block mb-3"></i>
+                                <h5>No Cash Refunds Found</h5>
+                                <p class="mb-0">There are no cash refund payouts recorded matching the filters.</p>
+                              </td>
+                            </tr>
+                            {% endfor %}
+                          </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Cash Transfer Detail Modal -->
+<div class="modal fade" id="transferDetailModal" tabindex="-1" aria-labelledby="transferDetailModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="transferDetailModalLabel">
+                    <i class="bi bi-arrow-left-right me-2"></i>Transfer Details
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" id="transferDetailBody">
+                <div class="text-center py-5" id="transferDetailLoading">
+                    <div class="spinner-border text-primary" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                    <p class="text-muted mt-2">Loading details...</p>
+                </div>
+                <div id="transferDetailContent" style="display:none;">
+                    <div class="row mb-3">
+                        <div class="col-6">
+                            <small class="text-muted d-block">Amount</small>
+                            <span id="transferAmount" class="fw-bold fs-4"></span>
+                        </div>
+                        <div class="col-6 text-end">
+                            <span id="transferStatus" class="badge"></span><br>
+                            <small class="text-muted" id="transferType"></small>
+                        </div>
+                    </div>
+                    <hr>
+                    <div class="row mb-2">
+                        <div class="col-4 text-muted">From:</div>
+                        <div class="col-8 fw-medium text-end" id="transferFrom"></div>
+                    </div>
+                    <div class="row mb-2">
+                        <div class="col-4 text-muted">To:</div>
+                        <div class="col-8 fw-medium text-end" id="transferTo"></div>
+                    </div>
+                    <div class="row mb-2">
+                        <div class="col-4 text-muted">Destination:</div>
+                        <div class="col-8 fw-medium text-end" id="transferDestination"></div>
+                    </div>
+                    <div class="row mb-2">
+                        <div class="col-4 text-muted">Date:</div>
+                        <div class="col-8 text-end" id="transferDate"></div>
+                    </div>
+                    
+                    <div id="transferNotesContainer" style="display:none;" class="mt-3">
+                        <small class="text-muted d-block mb-1">Notes:</small>
+                        <p class="mb-0 border-start border-3 border-secondary ps-2 text-muted" id="transferNotes"></p>
+                    </div>
+                    
+                    <div id="transferCancelContainer" style="display:none;" class="mt-3">
+                        <small class="text-danger d-block mb-1">Cancellation Reason:</small>
+                        <p class="mb-0 border-start border-3 border-danger ps-2 text-danger" id="transferCancelReason"></p>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <form id="transferConfirmForm" method="post" action="" style="display:none;">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-success" title="Confirm Receipt">
+                        <i class="bi bi-check-lg"></i> Confirm Receipt
+                    </button>
+                </form>
+                <a href="#" class="btn btn-outline-info" id="transferDetailPrintBtn">
+                    <i class="bi bi-printer me-1"></i>Print Receipt
+                </a>
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Sale Detail Modal -->
+<div class="modal fade" id="saleDetailModal" tabindex="-1" aria-labelledby="saleDetailModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="saleDetailModalLabel">
+                    <i class="bi bi-receipt-cutoff me-2"></i>Sale Details
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" id="saleDetailBody">
+                <div class="text-center py-5" id="saleDetailLoading">
+                    <div class="spinner-border text-primary" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                    <p class="text-muted mt-2">Loading sale details...</p>
+                </div>
+                <div id="saleDetailContent" style="display:none;"></div>
+            </div>
+            <div class="modal-footer">
+                <a href="#" class="btn btn-primary" id="saleDetailPrintBtn" target="_blank">
+                    <i class="bi bi-printer me-1"></i>Print Receipt
+                </a>
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const currencySymbol = '{{ current_tenant.currency_symbol|default:"$" }}';
+    const currentUserEmail = '{{ request.user.email }}';
+    
+    // -- TRANSFER MODAL LOGIC --
+    const transferModalEl = document.getElementById('transferDetailModal');
+    let transferModalInstance = null;
+    if (transferModalEl) {
+        transferModalInstance = new bootstrap.Modal(transferModalEl);
+    }
+    
+    document.querySelectorAll('.transfer-detail-link').forEach(link => {
+        link.addEventListener('click', function(e) {
+            e.preventDefault();
+            const transferId = this.dataset.transferId;
+            openTransferDetail(transferId);
+        });
+    });
+    
+    function openTransferDetail(transferId) {
+        if (!transferModalInstance) return;
+        document.getElementById('transferDetailContent').style.display = 'none';
+        document.getElementById('transferDetailLoading').style.display = 'block';
+        document.getElementById('transferDetailPrintBtn').href = `/accounting/cash-transfers/${transferId}/receipt/`;
+        document.getElementById('transferConfirmForm').style.display = 'none';
+        
+        transferModalInstance.show();
+        
+        fetch(`/accounting/api/cash-transfers/${transferId}/detail/`)
+            .then(response => {
+                if (!response.ok) throw new Error('Failed to fetch details');
+                return response.json();
+            })
+            .then(data => {
+                const formattedAmount = Number(parseFloat(data.amount) || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+                document.getElementById('transferAmount').textContent = currencySymbol + formattedAmount;
+                
+                const statusBadge = document.getElementById('transferStatus');
+                statusBadge.className = 'badge';
+                statusBadge.textContent = data.status;
+                if (data.status === 'Confirmed') statusBadge.classList.add('bg-success');
+                else if (data.status === 'Pending') statusBadge.classList.add('bg-warning', 'text-dark');
+                else statusBadge.classList.add('bg-danger');
+                
+                document.getElementById('transferType').textContent = data.transfer_type;
+                document.getElementById('transferDestination').textContent = data.destination || 'Accountant';
+                
+                document.getElementById('transferFrom').innerHTML = data.from_user + '<br><small class="text-muted">' + data.from_location + '</small>';
+                document.getElementById('transferTo').innerHTML = data.to_user + '<br><small class="text-muted">' + data.to_location + '</small>';
+                document.getElementById('transferDate').textContent = data.created_at;
+                
+                const notesContainer = document.getElementById('transferNotesContainer');
+                if (data.notes) {
+                    notesContainer.style.display = 'block';
+                    document.getElementById('transferNotes').textContent = data.notes;
+                } else {
+                    notesContainer.style.display = 'none';
+                }
+                
+                const cancelContainer = document.getElementById('transferCancelContainer');
+                if (data.cancellation_reason) {
+                    cancelContainer.style.display = 'block';
+                    document.getElementById('transferCancelReason').textContent = data.cancellation_reason;
+                } else {
+                    cancelContainer.style.display = 'none';
+                }
+                
+                // Show confirm button if pending and user is receiver
+                if (data.status === 'Pending' && data.to_user && data.to_user.includes(currentUserEmail)) {
+                    document.getElementById('transferConfirmForm').style.display = 'inline-block';
+                    document.getElementById('transferConfirmForm').action = `/accounting/cash-transfers/${transferId}/confirm/`;
+                }
+                
+                document.getElementById('transferDetailLoading').style.display = 'none';
+                document.getElementById('transferDetailContent').style.display = 'block';
+            })
+            .catch(error => {
+                console.error('Error fetching transfer details:', error);
+                document.getElementById('transferDetailLoading').innerHTML = `
+                    <div class="text-danger py-4">
+                        <i class="bi bi-exclamation-triangle display-4"></i>
+                        <h5 class="mt-3">Error Loading Details</h5>
+                        <p class="text-muted mb-0">Please try again later.</p>
+                    </div>
+                `;
+            });
+    }
+
+    // -- SALE MODAL LOGIC --
+    const saleModalEl = document.getElementById('saleDetailModal');
+    let saleModalInstance = null;
+    if (saleModalEl) {
+        saleModalInstance = new bootstrap.Modal(saleModalEl);
+    }
+    const saleLoadingEl = document.getElementById('saleDetailLoading');
+    const saleContentEl = document.getElementById('saleDetailContent');
+    const salePrintBtn = document.getElementById('saleDetailPrintBtn');
+
+    document.querySelectorAll('.sale-detail-link').forEach(function(link) {
+        link.addEventListener('click', function(e) {
+            e.preventDefault();
+            const saleId = this.dataset.saleId;
+
+            saleLoadingEl.style.display = 'block';
+            saleContentEl.style.display = 'none';
+            salePrintBtn.href = '/sales/' + saleId + '/receipt/';
+
+            if (saleModalInstance) saleModalInstance.show();
+
+            fetch('/sales/api/' + saleId + '/detail/')
+                .then(function(response) {
+                    if (!response.ok) throw new Error('Network response was not ok');
+                    return response.json();
+                })
+                .then(function(data) {
+                    if (data.id || data.sale_id) {
+                        salePrintBtn.href = '/sales/' + (data.id || data.sale_id) + '/receipt/';
+                    }
+                    renderSaleDetail(data);
+                    saleLoadingEl.style.display = 'none';
+                    saleContentEl.style.display = 'block';
+                })
+                .catch(function(err) {
+                    saleContentEl.innerHTML = '<div class="alert alert-danger py-4 text-center"><i class="bi bi-exclamation-triangle fs-3 d-block mb-2"></i>Failed to load sale details.</div>';
+                    saleLoadingEl.style.display = 'none';
+                    saleContentEl.style.display = 'block';
+                });
+        });
+    });
+
+    function formatCurrency(val) {
+        const num = parseFloat(val);
+        if (isNaN(num)) return currencySymbol + '0.00';
+        return currencySymbol + num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function getStatusBadge(statusCode, statusDisplay) {
+        const colors = {
+            'COMPLETED': 'success',
+            'VOIDED': 'danger',
+            'PENDING': 'warning',
+            'PENDING_DISPATCH': 'info',
+            'REFUNDED': 'danger',
+        };
+        const color = colors[statusCode] || 'secondary';
+        return '<span class="badge bg-' + color + '">' + (statusDisplay || statusCode) + '</span>';
+    }
+
+    function getPaymentBadge(code, display) {
+        const colors = {
+            'CASH': 'success',
+            'ECASH': 'primary',
+            'MOMO': 'info',
+            'CREDIT': 'warning',
+            'MIXED': 'secondary',
+        };
+        const color = colors[code] || 'secondary';
+        return '<span class="badge bg-' + color + '">' + (display || code) + '</span>';
+    }
+
+    function renderSaleDetail(data) {
+        let html = '';
+
+        if (data.refunds && data.refunds.length > 0) {
+            data.refunds.forEach(function(rf) {
+                html += '<div class="alert alert-danger py-2 px-3 mb-3 d-flex justify-content-between align-items-center">';
+                html += '<div><strong><i class="bi bi-arrow-counterclockwise me-1"></i>Refund: ' + (rf.refund_number || 'Record') + '</strong>';
+                html += ' <span class="badge bg-danger-subtle text-danger ms-1">' + (rf.status || 'Processed') + '</span>';
+                if (rf.refund_method) {
+                    html += ' <span class="badge bg-secondary ms-1">' + rf.refund_method + '</span>';
+                }
+                if (rf.reason) {
+                    html += '<br><small class="text-muted">' + rf.reason + '</small>';
+                }
+                html += '</div>';
+                html += '<span class="fw-bold fs-6 text-danger">-' + formatCurrency(rf.refund_amount) + '</span>';
+                html += '</div>';
+            });
+        }
+
+        html += '<div class="row mb-3">';
+        html += '<div class="col-sm-6">';
+        html += '<h6 class="text-muted mb-1">Sale Number</h6>';
+        html += '<p class="fw-bold fs-5 mb-0 font-monospace text-primary">' + data.sale_number + '</p>';
+        html += '</div>';
+        html += '<div class="col-sm-6 text-sm-end">';
+        html += '<h6 class="text-muted mb-1">Status</h6>';
+        html += '<p class="mb-0">' + getStatusBadge(data.status_code, data.status) + '</p>';
+        html += '</div>';
+        html += '</div>';
+
+        html += '<div class="row mb-3 py-2 bg-light rounded g-2">';
+        html += '<div class="col-sm-4">';
+        html += '<small class="text-muted d-block">Date</small>';
+        html += '<span class="fw-medium">' + data.created_at + '</span>';
+        html += '</div>';
+        html += '<div class="col-sm-4">';
+        html += '<small class="text-muted d-block">Shop</small>';
+        html += '<span class="fw-medium">' + data.shop + '</span>';
+        html += '</div>';
+        html += '<div class="col-sm-4">';
+        html += '<small class="text-muted d-block">Attendant</small>';
+        html += '<span class="fw-medium">' + data.attendant + '</span>';
+        html += '</div>';
+        html += '</div>';
+
+        html += '<div class="row mb-3">';
+        html += '<div class="col-sm-6">';
+        html += '<small class="text-muted d-block mb-1">Payment Method</small>';
+        html += getPaymentBadge(data.payment_method_code, data.payment_method);
+        html += '</div>';
+        if (data.customer) {
+            html += '<div class="col-sm-6">';
+            html += '<small class="text-muted d-block mb-1">Customer</small>';
+            html += '<span class="fw-medium">' + data.customer + '</span>';
+            if (data.customer_phone) {
+                html += '<br><small class="text-muted"><i class="bi bi-telephone me-1"></i>' + data.customer_phone + '</small>';
+            }
+            html += '</div>';
+        }
+        html += '</div>';
+
+                // Items table
+        const isRefundingState = Boolean(data.is_refunding || data.is_halted || data.has_pending_refund || data.has_approved_pending_payout || data.status_code === 'REFUNDED');
+        const isPartialReturn = Boolean(data.is_partial_return);
+        const isPartialHalt = Boolean(data.is_partial_halt && !isPartialReturn);
+        const isFullRefund = Boolean(data.is_full_refund || (isRefundingState && !isPartialHalt && !isPartialReturn));
+        const showDispatchCols = data.is_partially_dispatched || data.is_halted || data.status_code === 'PENDING_DISPATCH' || (data.items && data.items.some(i => parseFloat(i.dispatched_quantity || 0) > 0)) || isRefundingState;
+
+        html += '<h6 class="border-bottom pb-2 mb-2 fw-bold">Items</h6>';
+        html += '<div class="table-responsive mb-3">';
+        html += '<table class="table table-sm table-hover mb-0 align-middle">';
+        html += '<thead class="table-light"><tr>';
+        html += '<th>Product</th><th class="text-center">Ordered</th>';
+        if (showDispatchCols) {
+            if (isFullRefund) {
+                html += '<th class="text-center text-primary">Dispatched</th><th class="text-center text-danger">Returned (Refund)</th>';
+            } else if (isPartialReturn) {
+                html += '<th class="text-center text-primary">Dispatched</th><th class="text-center text-danger">Returned</th><th class="text-center text-success">Kept</th>';
+            } else if (isPartialHalt) {
+                html += '<th class="text-center text-success">Dispatched (Kept)</th><th class="text-center text-danger">Undispatched (Refund)</th>';
+            } else {
+                html += '<th class="text-center">Dispatched</th><th class="text-center">Remaining</th>';
+            }
+        }
+        html += '<th class="text-end">Price</th><th class="text-end">Total</th>';
+        html += '</tr></thead><tbody>';
+
+        if (data.items && data.items.length > 0) {
+            data.items.forEach(function(item) {
+                html += '<tr>';
+                html += '<td><span class="fw-medium">' + item.product_name + '</span><br><small class="text-muted">' + item.sku + '</small></td>';
+                html += '<td class="text-center">' + parseFloat(item.quantity) + '</td>';
+                if (showDispatchCols) {
+                    const dispQty = parseFloat(item.dispatched_quantity || 0);
+                    const remQty = parseFloat(item.remaining_quantity || 0);
+                    const retQty = parseFloat(item.returned_quantity || 0);
+                    const keptQty = parseFloat(item.retained_quantity != null ? item.retained_quantity : (dispQty - retQty));
+                    const retVal = parseFloat(item.returned_value || 0);
+                    const dispVal = parseFloat(item.dispatched_value || (dispQty * parseFloat(item.unit_price || 0)) || 0);
+                    const remVal = parseFloat(item.remaining_value || (remQty * parseFloat(item.unit_price || 0)) || 0);
+                    const itemTot = parseFloat(item.total || 0);
+
+                    if (isFullRefund) {
+                        html += '<td class="text-center text-primary fw-bold">' + dispQty + '</td>';
+                        html += '<td class="text-center text-danger fw-bold">' + (dispQty > 0 ? dispQty : parseFloat(item.quantity)) + '<br><small class="text-danger fw-semibold">-' + formatCurrency(itemTot) + '</small></td>';
+                    } else if (isPartialReturn) {
+                        html += '<td class="text-center text-primary fw-bold">' + dispQty + '</td>';
+                        html += '<td class="text-center ' + (retQty > 0 ? 'text-danger fw-bold' : 'text-muted') + '">' + (retQty > 0 ? (retQty + '<br><small class="text-danger fw-semibold">-' + formatCurrency(retVal) + '</small>') : '0') + '</td>';
+                        html += '<td class="text-center text-success fw-bold">' + keptQty + '</td>';
+                    } else if (isPartialHalt) {
+                        html += '<td class="text-center text-success fw-bold">' + dispQty;
+                        if (dispQty > 0) {
+                            html += '<br><small class="text-success fw-semibold">' + formatCurrency(dispVal) + '</small>';
+                        }
+                        html += '</td>';
+
+                        if (remQty > 0) {
+                            html += '<td class="text-center text-danger fw-bold">' + remQty;
+                            html += '<br><small class="text-danger fw-semibold">-' + formatCurrency(remVal) + '</small></td>';
+                        } else {
+                            html += '<td class="text-center text-muted">0</td>';
+                        }
+                    } else {
+                        html += '<td class="text-center text-success fw-bold">' + dispQty + '</td>';
+                        html += '<td class="text-center ' + (remQty > 0 ? 'text-warning-emphasis fw-bold' : 'text-muted') + '">' + remQty + '</td>';
+                    }
+                }
+                html += '<td class="text-end">' + formatCurrency(item.unit_price) + '</td>';
+                html += '<td class="text-end fw-semibold">' + formatCurrency(item.total) + '</td>';
+                html += '</tr>';
+            });
+        } else {
+            html += '<tr><td colspan="' + (showDispatchCols ? (isPartialReturn ? 7 : 6) : 4) + '" class="text-center text-muted py-2">No items listed</td></tr>';
+        }
+
+        if (data.legacy_settled_amount && parseFloat(data.legacy_settled_amount) > 0) {
+            const legAmt = parseFloat(data.legacy_settled_amount);
+            html += '<tr class="table-warning bg-opacity-25">';
+            html += '<td><span class="text-warning-emphasis fw-semibold"><i class="bi bi-info-circle me-1"></i>Halted / Cancelled Items</span><br><small class="text-muted">Settled for Refund in Partial Halt</small></td>';
+            html += '<td class="text-center text-muted">—</td>';
+            if (showDispatchCols) {
+                html += '<td class="text-center text-muted">0</td>';
+                html += '<td class="text-center text-danger fw-bold">—<br><small class="text-danger fw-semibold">-' + formatCurrency(legAmt) + '</small></td>';
+            }
+            html += '<td class="text-end text-muted">—</td>';
+            html += '<td class="text-end text-danger fw-bold">-' + formatCurrency(legAmt) + '</td>';
+            html += '</tr>';
+        }
+
+        html += '</tbody></table></div>';
+
+        html += '<div class="border-top pt-2 mt-2">';
+
+        if (isRefundingState) {
+            const origTotal = parseFloat(data.original_sale_total || data.total || 0);
+            let origPaid = parseFloat(data.effective_amount_paid || data.amount_paid || 0);
+            const dispTotal = parseFloat(data.effective_dispatched_total || data.dispatched_total || 0);
+            const refundAmt = parseFloat(data.active_refund_amount || data.calculated_refund_amount || 0);
+            const debtRed = parseFloat(data.active_debt_reduction || data.calculated_debt_reduction || 0);
+            let netRetained = parseFloat(data.net_retained_amount != null ? data.net_retained_amount : (isFullRefund ? 0 : dispTotal));
+            if (data.status_code === 'REFUNDED' || isFullRefund) {
+                netRetained = 0;
+            }
+            if ((dispTotal + refundAmt) > origPaid && isPartialHalt) {
+                origPaid = dispTotal + refundAmt;
+            }
+
+            html += '<div class="d-flex justify-content-between mb-1 text-muted">';
+            html += '<span>Original Sale Total</span><span>' + formatCurrency(origTotal) + '</span>';
+            html += '</div>';
+
+            html += '<div class="d-flex justify-content-between mb-1 text-dark fw-medium">';
+            html += '<span>Original Amount Paid</span><span>' + formatCurrency(origPaid) + '</span>';
+            html += '</div>';
+
+            if (debtRed > 0) {
+                html += '<div class="d-flex justify-content-between mb-1 text-info">';
+                html += '<span><i class="bi bi-person-dash me-1"></i>Credit Debt Cancellation</span><span>-' + formatCurrency(debtRed) + '</span>';
+                html += '</div>';
+            }
+
+            if (refundAmt > 0) {
+                let refundLabel = isPartialReturn ? 'Sale Return Refund' : 'Refund in Progress';
+                let refundColor = 'text-warning-emphasis';
+                if (data.has_approved_pending_payout) {
+                    refundLabel = isPartialReturn ? 'Approved Return (Awaiting Payout)' : 'Approved Refund (Awaiting Payout)';
+                    refundColor = 'text-info-emphasis';
+                } else if (data.status_code === 'REFUNDED' || (data.refunds && data.refunds.some(r => r.payout_status === 'Paid / Completed'))) {
+                    refundLabel = isPartialReturn ? 'Return Refund Disbursed / Paid' : 'Refund Disbursed / Paid';
+                    refundColor = 'text-danger';
+                } else if (data.is_halted && !data.has_pending_refund) {
+                    refundLabel = 'Undispatched Excess to Refund';
+                    refundColor = 'text-warning-emphasis';
+                }
+                html += '<div class="d-flex justify-content-between mb-1 ' + refundColor + ' fw-semibold">';
+                html += '<span><i class="bi bi-arrow-counterclockwise me-1"></i>' + refundLabel + '</span><span>-' + formatCurrency(refundAmt) + '</span>';
+                html += '</div>';
+            }
+
+            html += '<div class="d-flex justify-content-between fw-bold fs-5 border-top pt-2 mt-2 ' + (netRetained > 0 ? 'text-success' : 'text-secondary') + '">';
+            if (netRetained > 0) {
+                html += '<span>Net Goods Value Retained (Kept)</span><span>' + formatCurrency(netRetained) + '</span>';
+            } else {
+                html += '<span>Net Goods Value Retained</span><span>' + formatCurrency(0) + ' (Refunded in Full)</span>';
+            }
+            html += '</div>';
+
+        } else {
+            html += '<div class="d-flex justify-content-between mb-1">';
+            html += '<span class="text-muted">Subtotal</span><span>' + formatCurrency(data.subtotal) + '</span>';
+            html += '</div>';
+
+            if (data.discount_amount && parseFloat(data.discount_amount) > 0) {
+                html += '<div class="d-flex justify-content-between mb-1 text-danger">';
+                html += '<span>Discount</span><span>-' + formatCurrency(data.discount_amount) + '</span>';
+                html += '</div>';
+            }
+            if (data.tax_amount && parseFloat(data.tax_amount) > 0) {
+                html += '<div class="d-flex justify-content-between mb-1">';
+                html += '<span class="text-muted">Tax</span><span>' + formatCurrency(data.tax_amount) + '</span>';
+                html += '</div>';
+            }
+
+            html += '<div class="d-flex justify-content-between fw-bold fs-5 border-top pt-2">';
+            html += '<span>Total</span><span class="text-primary">' + formatCurrency(data.total) + '</span>';
+            html += '</div>';
+
+            html += '<div class="d-flex justify-content-between mt-1 text-muted">';
+            html += '<span>Amount Paid</span><span class="fw-semibold text-dark">' + formatCurrency(data.amount_paid) + '</span>';
+            html += '</div>';
+
+            if (data.change_given && parseFloat(data.change_given) > 0) {
+                html += '<div class="d-flex justify-content-between text-success">';
+                html += '<span>Change</span><span>' + formatCurrency(data.change_given) + '</span>';
+                html += '</div>';
+            }
+        }
+
+        html += '</div>';
+
+        saleContentEl.innerHTML = html;
+    }
+});
+</script>
+{% endblock %}

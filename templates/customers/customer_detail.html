@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load core_filters %}
 
 {% block title %}{{ customer.name }} - {{ current_tenant.name }}{% endblock %}
 
@@ -74,6 +75,14 @@
                                 <label class="form-label small">Method</label>
                                 {{ payment_form.payment_method }}
                             </div>
+                            <div class="mb-2" id="provider-config-container" style="display: none;">
+                                <label class="form-label small">E-Cash Platform</label>
+                                {{ payment_form.provider_config }}
+                            </div>
+                            <div class="mb-2" id="customer-phone-container" style="display: none;">
+                                <label class="form-label small">Phone (for Mobile Money)</label>
+                                {{ payment_form.customer_phone }}
+                            </div>
                             <div class="mb-3">
                                 <label class="form-label small">Description</label>
                                 {{ payment_form.description }}
@@ -84,6 +93,35 @@
                         </form>
                     </div>
                 </div>
+
+                {% if customer.current_balance < 0 and can_payout_credit %}
+                <!-- Credit Payout Form for Customers with Positive Credit -->
+                <button class="btn btn-outline-success w-100 py-2 mt-3" type="button" data-bs-toggle="collapse"
+                    data-bs-target="#creditPayoutForm">
+                    <i class="bi bi-wallet2 me-2"></i>Withdraw Credit (Cash Payout)
+                </button>
+
+                <div class="collapse mt-3" id="creditPayoutForm">
+                    <div class="card card-body bg-light border-0 text-start">
+                        <h6 class="mb-2 text-success fw-bold">Cash Payout to Customer</h6>
+                        <p class="small text-muted mb-3">Customer has credit. Dispense cash from the cashier till to refund or pay out their store credit.</p>
+                        <form id="credit-payout-form" method="post" action="{% url 'customers:customer_credit_payout' customer.pk %}">
+                            {% csrf_token %}
+                            <div class="mb-2">
+                                <label class="form-label small fw-medium">Payout Amount (Max: {{ currency_symbol }}{{ customer.current_balance|floatformat:2|slice:"1:" }})</label>
+                                <input type="number" step="0.01" min="0.01" max="{{ customer.current_balance|floatformat:2|slice:"1:" }}" name="amount" class="form-control" required placeholder="0.00">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label small fw-medium">Notes / Reason (Optional)</label>
+                                <input type="text" name="notes" class="form-control" placeholder="Customer credit withdrawal">
+                            </div>
+                            <button type="submit" class="btn btn-success w-100 btn-sm">
+                                <i class="bi bi-cash me-1"></i>Dispense Cash Payout
+                            </button>
+                        </form>
+                    </div>
+                </div>
+                {% endif %}
             </div>
         </div>
     </div>
@@ -100,7 +138,7 @@
                         <tr>
                             <th>Date</th>
                             <th>Description</th>
-                            <th>Reference</th>
+                            <th>Sale #</th>
                             <th>Received By</th>
                             <th class="text-end">Amount</th>
                             <th class="text-end">Balance</th>
@@ -116,12 +154,27 @@
                                 {% else %}
                                 <span class="badge bg-success-subtle text-success me-1">PAYMENT</span>
                                 {% endif %}
+                                
+                                {% if transaction.id in ct_provider_map %}
+                                <span class="badge bg-info text-dark me-1">{{ ct_provider_map|get_item:transaction.id }}</span>
+                                {% endif %}
+                                
                                 {{ transaction.description }}
                             </td>
-                            <td>{{ transaction.reference_id }}</td>
+                            <td>
+                                {% if transaction.reference_id %}
+                                <a href="#" class="text-decoration-none fw-semibold sale-detail-link-ct"
+                                   data-reference-id="{{ transaction.reference_id }}"
+                                   title="View Sale Details">
+                                    {{ transaction.reference_id }}
+                                </a>
+                                {% else %}
+                                <span class="text-muted">—</span>
+                                {% endif %}
+                            </td>
                             <td>
                                 {% if transaction.performed_by %}
-                                <small>{{ transaction.performed_by.get_full_name|default:transaction.performed_by.email }}</small>
+                                <small>{% if transaction.performed_by %}{{ transaction.performed_by.get_full_name|default:transaction.performed_by.email }}{% else %}-{% endif %}</small>
                                 {% else %}
                                 <small class="text-muted">—</small>
                                 {% endif %}
@@ -153,6 +206,33 @@
 </script>
 {% endif %}
 
+<!-- Sale Detail Modal (reused from sales list) -->
+<div class="modal fade" id="saleDetailModal" tabindex="-1" aria-labelledby="saleDetailModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="saleDetailModalLabel">
+                    <i class="bi bi-receipt-cutoff me-2"></i>Sale Details
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" id="saleDetailBody">
+                <div class="text-center py-5" id="saleDetailLoading">
+                    <div class="spinner-border text-primary" role="status"></div>
+                    <p class="text-muted mt-2">Loading sale details...</p>
+                </div>
+                <div id="saleDetailContent" style="display:none;"></div>
+            </div>
+            <div class="modal-footer">
+                <a href="#" class="btn btn-outline-info" id="saleDetailPrintBtn">
+                    <i class="bi bi-printer me-1"></i>Print Receipt
+                </a>
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Paystack Inline JS for E-Cash payments -->
 <script src="https://js.paystack.co/v1/inline.js"></script>
 
@@ -170,14 +250,39 @@
         document.addEventListener('DOMContentLoaded', function () {
             const form = document.getElementById('payment-form');
             const paymentMethodSelect = document.getElementById('id_payment_method');
+            const providerConfigContainer = document.getElementById('provider-config-container');
+            const customerPhoneContainer = document.getElementById('customer-phone-container');
+            const providerConfigSelect = document.getElementById('id_provider_config');
+            const customerPhoneInput = document.getElementById('id_customer_phone');
             const submitBtn = document.getElementById('submit-payment-btn');
+
+            // Pre-fill phone if available and input is empty
+            if (customerPhoneInput && !customerPhoneInput.value && CUSTOMER_EMAIL) {
+                // Not ideal but we don't have CUSTOMER_PHONE as a js var. Let's rely on Django form initial or user input.
+                // Wait, we can set the input value using Django template tag.
+            }
+
+            function toggleECashFields() {
+                if (paymentMethodSelect && paymentMethodSelect.value === 'ECASH') {
+                    providerConfigContainer.style.display = 'block';
+                    customerPhoneContainer.style.display = 'block';
+                } else {
+                    if (providerConfigContainer) providerConfigContainer.style.display = 'none';
+                    if (customerPhoneContainer) customerPhoneContainer.style.display = 'none';
+                }
+            }
+
+            if (paymentMethodSelect) {
+                paymentMethodSelect.addEventListener('change', toggleECashFields);
+                toggleECashFields(); // Initialize on load
+            }
 
             form.addEventListener('submit', async function (e) {
                 const paymentMethod = paymentMethodSelect.value;
 
-                // Only intercept ECASH payments if Paystack is enabled
-                if (paymentMethod !== 'ECASH' || !PAYSTACK_ENABLED) {
-                    return true;  // Let form submit normally for CASH/BANK or if Paystack not configured
+                // Intercept ECASH payments
+                if (paymentMethod !== 'ECASH') {
+                    return true;  // Let form submit normally for CASH/BANK/MOMO
                 }
 
                 e.preventDefault();  // Stop form submission for ECASH
@@ -195,7 +300,7 @@
                 submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Processing...';
 
                 try {
-                    // Initialize Paystack payment
+                    // Initialize E-Cash payment
                     const response = await fetch('{% url "sales:initialize_ecash_payment" %}', {
                         method: 'POST',
                         headers: {
@@ -207,7 +312,9 @@
                             discount_amount: 0,
                             customer_id: parseInt(CUSTOMER_ID),
                             total: amount,
-                            is_payment_on_account: true
+                            phone: customerPhoneInput ? customerPhoneInput.value : '',
+                            is_payment_on_account: true,
+                            provider_config_id: providerConfigSelect ? providerConfigSelect.value : null
                         })
                     });
 
@@ -229,25 +336,35 @@
                         return;
                     }
 
-                    // Open Paystack popup
-                    const handler = PaystackPop.setup({
-                        key: data.paystack_public_key,
-                        email: CUSTOMER_EMAIL || 'customer@example.com',
-                        amount: Math.round(amount * 100),  // Convert to pesewas
-                        currency: 'GHS',
-                        ref: data.reference,
-                        metadata: {
-                            tenant_id: data.tenant_id,
-                            customer_id: CUSTOMER_ID,
-                            payment_type: 'customer_payment_on_account',
-                            custom_fields: [
-                                {
-                                    display_name: "Customer Name",
-                                    variable_name: "customer_name",
-                                    value: CUSTOMER_NAME
-                                }
-                            ]
-                        },
+                    if (data.checkout_type === 'ussd') {
+                        // For USSD providers (like AppsnMobile, ExpressPay), the backend handles the prompt
+                        alert(data.message || 'Payment prompt sent to customer phone. Waiting for verification.');
+                        // Now we verify it
+                        setTimeout(() => verifyPayment(data.reference, amount), 5000); // verify after some time or wait for callback
+                    } else if (data.checkout_type === 'redirect') {
+                        // For Hosted checkouts (NaloPay), redirect the user
+                        window.location.href = data.redirect_url;
+                    } else {
+                        // Open Paystack popup (inline JS)
+                        const handler = PaystackPop.setup({
+                            key: data.public_key,
+                            email: data.customer_email || `walkin_${Math.random().toString(36).substring(2, 10)}@example.com`,
+                            phone: data.phone,
+                            amount: Math.round(amount * 100), // Convert to pesewas
+                            currency: 'GHS',
+                            ref: data.reference,
+                            metadata: {
+                                tenant_id: data.tenant_id,
+                                customer_id: CUSTOMER_ID,
+                                payment_type: 'customer_payment_on_account',
+                                custom_fields: [
+                                    {
+                                        display_name: "Customer Name",
+                                        variable_name: "customer_name",
+                                        value: CUSTOMER_NAME
+                                    }
+                                ]
+                            },
                         callback: function (response) {
                             // Payment successful - verify and complete
                             verifyPayment(response.reference, amount);
@@ -260,6 +377,7 @@
                     });
 
                     handler.openIframe();
+                    }
 
                 } catch (error) {
                     console.error('E-Cash error:', error);
@@ -309,5 +427,250 @@
             }
         }
     </script>
+
+<script>
+// Sale detail modal for customer transaction history
+document.addEventListener('DOMContentLoaded', function () {
+    const saleModal = new bootstrap.Modal(document.getElementById('saleDetailModal'));
+    const loadingEl = document.getElementById('saleDetailLoading');
+    const contentEl = document.getElementById('saleDetailContent');
+    const printBtn = document.getElementById('saleDetailPrintBtn');
+    const currencySymbol = '{{ current_tenant.currency_symbol|default:"$" }}';
+
+    function getStatusBadge(code, display) {
+        const colors = { 'COMPLETED': 'success', 'VOIDED': 'danger', 'PENDING': 'warning', 'REFUNDED': 'secondary' };
+        return '<span class="badge bg-' + (colors[code] || 'secondary') + '">' + display + '</span>';
+    }
+
+    function getPaymentBadge(code, display) {
+        const colors = { 'CASH': 'success', 'ECASH': 'primary', 'CREDIT': 'warning' };
+        return '<span class="badge bg-' + (colors[code] || 'secondary') + '">' + display + '</span>';
+    }
+
+    function renderSaleDetail(data) {
+        let html = '';
+        html += '<div class="row mb-3"><div class="col-sm-6"><h6 class="text-muted mb-1">Sale Number</h6><p class="fw-bold fs-5 mb-2">' + data.sale_number + '</p></div>';
+        html += '<div class="col-sm-6 text-sm-end"><h6 class="text-muted mb-1">Status</h6><p class="mb-2">' + getStatusBadge(data.status_code, data.status) + '</p></div></div>';
+        html += '<div class="row mb-3 py-2 bg-light rounded">';
+        html += '<div class="col-sm-4"><small class="text-muted d-block">Date</small><span class="fw-medium">' + data.created_at + '</span></div>';
+        html += '<div class="col-sm-4"><small class="text-muted d-block">Shop</small><span class="fw-medium">' + data.shop + '</span></div>';
+        html += '<div class="col-sm-4"><small class="text-muted d-block">Attendant</small><span class="fw-medium">' + data.attendant + '</span></div></div>';
+        html += '<div class="row mb-3"><div class="col-sm-6"><small class="text-muted d-block">Payment Method</small>' + getPaymentBadge(data.payment_method_code, data.payment_method) + '</div>';
+        if (data.customer) {
+            let customerHtml = data.customer;
+            if (data.customer_id) {
+                customerHtml = '<a href="/customers/' + data.customer_id + '/" class="text-decoration-none fw-bold">' + data.customer + '</a>';
+            }
+            html += '<div class="col-sm-6"><small class="text-muted d-block">Customer</small><span class="fw-medium">' + customerHtml + '</span></div>';
+        }
+        html += '</div>';
+        // Items table
+        const isRefundingState = Boolean(data.is_refunding || data.is_halted || data.has_pending_refund || data.has_approved_pending_payout || data.status_code === 'REFUNDED');
+        const isPartialReturn = Boolean(data.is_partial_return);
+        const isPartialHalt = Boolean(data.is_partial_halt && !isPartialReturn);
+        const isFullRefund = Boolean(data.is_full_refund || (isRefundingState && !isPartialHalt && !isPartialReturn));
+        const showDispatchCols = data.is_partially_dispatched || data.is_halted || data.status_code === 'PENDING_DISPATCH' || data.items.some(i => parseFloat(i.dispatched_quantity || 0) > 0) || isRefundingState;
+        html += '<h6 class="border-bottom pb-2 mb-0">Items</h6>';
+        html += '<div class="table-responsive">';
+        html += '<table class="table table-sm mb-0">';
+        html += '<thead class="table-light"><tr>';
+        html += '<th>Product</th><th class="text-center">Ordered</th>';
+        if (showDispatchCols) {
+            if (isFullRefund) {
+                html += '<th class="text-center text-primary">Dispatched</th><th class="text-center text-danger">Returned (Refund)</th>';
+            } else if (isPartialReturn) {
+                html += '<th class="text-center text-primary">Dispatched</th><th class="text-center text-danger">Returned</th><th class="text-center text-success">Kept</th>';
+            } else if (isPartialHalt) {
+                html += '<th class="text-center text-success">Dispatched (Kept)</th><th class="text-center text-danger">Undispatched (Refund)</th>';
+            } else {
+                html += '<th class="text-center">Dispatched</th><th class="text-center">Remaining</th>';
+            }
+        }
+        html += '<th class="text-end">Price</th><th class="text-end">Total</th>';
+        html += '</tr></thead><tbody>';
+
+        data.items.forEach(function(item) {
+            html += '<tr>';
+            html += '<td>' + item.product_name + '<br><small class="text-muted">' + item.sku + '</small></td>';
+            html += '<td class="text-center">' + parseFloat(item.quantity) + '</td>';
+            if (showDispatchCols) {
+                const dispQty = parseFloat(item.dispatched_quantity || 0);
+                const remQty = parseFloat(item.remaining_quantity || 0);
+                const retQty = parseFloat(item.returned_quantity || 0);
+                const keptQty = parseFloat(item.retained_quantity != null ? item.retained_quantity : (dispQty - retQty));
+                const retVal = parseFloat(item.returned_value || 0);
+                const dispVal = parseFloat(item.dispatched_value || (dispQty * parseFloat(item.unit_price || 0)) || 0);
+                const remVal = parseFloat(item.remaining_value || (remQty * parseFloat(item.unit_price || 0)) || 0);
+                const itemTot = parseFloat(item.total || 0);
+
+                if (isFullRefund) {
+                    html += '<td class="text-center text-primary fw-bold">' + dispQty + '</td>';
+                    html += '<td class="text-center text-danger fw-bold">' + (dispQty > 0 ? dispQty : parseFloat(item.quantity)) + '<br><small class="text-danger fw-semibold">-' + currencySymbol + itemTot.toFixed(2) + '</small></td>';
+                } else if (isPartialReturn) {
+                    html += '<td class="text-center text-primary fw-bold">' + dispQty + '</td>';
+                    html += '<td class="text-center ' + (retQty > 0 ? 'text-danger fw-bold' : 'text-muted') + '">' + (retQty > 0 ? (retQty + '<br><small class="text-danger fw-semibold">-' + currencySymbol + retVal.toFixed(2) + '</small>') : '0') + '</td>';
+                    html += '<td class="text-center text-success fw-bold">' + keptQty + '</td>';
+                } else if (isPartialHalt) {
+                    html += '<td class="text-center text-success fw-bold">' + dispQty;
+                    if (dispQty > 0) {
+                        html += '<br><small class="text-success fw-semibold">' + currencySymbol + dispVal.toFixed(2) + '</small>';
+                    }
+                    html += '</td>';
+
+                    if (remQty > 0) {
+                        html += '<td class="text-center text-danger fw-bold">' + remQty;
+                        html += '<br><small class="text-danger fw-semibold">-' + currencySymbol + remVal.toFixed(2) + '</small></td>';
+                    } else {
+                        html += '<td class="text-center text-muted">0</td>';
+                    }
+                } else {
+                    html += '<td class="text-center text-success fw-bold">' + dispQty + '</td>';
+                    html += '<td class="text-center ' + (remQty > 0 ? 'text-warning-emphasis fw-bold' : 'text-muted') + '">' + remQty + '</td>';
+                }
+            }
+            html += '<td class="text-end">' + currencySymbol + parseFloat(item.unit_price).toFixed(2) + '</td>';
+            html += '<td class="text-end">' + currencySymbol + parseFloat(item.total).toFixed(2) + '</td>';
+            html += '</tr>';
+        });
+
+        if (data.legacy_settled_amount && parseFloat(data.legacy_settled_amount) > 0) {
+            const legAmt = parseFloat(data.legacy_settled_amount);
+            html += '<tr class="table-warning bg-opacity-25">';
+            html += '<td><span class="text-warning-emphasis fw-semibold"><i class="bi bi-info-circle me-1"></i>Halted / Cancelled Items</span><br><small class="text-muted">Settled for Refund in Partial Halt</small></td>';
+            html += '<td class="text-center text-muted">—</td>';
+            if (showDispatchCols) {
+                html += '<td class="text-center text-muted">0</td>';
+                html += '<td class="text-center text-danger fw-bold">—<br><small class="text-danger fw-semibold">-' + currencySymbol + legAmt.toFixed(2) + '</small></td>';
+            }
+            html += '<td class="text-end text-muted">—</td>';
+            html += '<td class="text-end text-danger fw-bold">-' + currencySymbol + legAmt.toFixed(2) + '</td>';
+            html += '</tr>';
+        }
+
+        html += '</tbody></table></div>';
+
+        // Totals
+        html += '<div class="border-top pt-2 mt-2">';
+        
+        if (isRefundingState) {
+            const origTotal = parseFloat(data.original_sale_total || data.total || 0);
+            let origPaid = parseFloat(data.effective_amount_paid || data.amount_paid || 0);
+            const dispTotal = parseFloat(data.effective_dispatched_total || data.dispatched_total || 0);
+            const refundAmt = parseFloat(data.active_refund_amount || data.calculated_refund_amount || 0);
+            const debtRed = parseFloat(data.active_debt_reduction || data.calculated_debt_reduction || 0);
+            let netRetained = parseFloat(data.net_retained_amount != null ? data.net_retained_amount : (isFullRefund ? 0 : dispTotal));
+            if (data.status_code === 'REFUNDED' || isFullRefund) {
+                netRetained = 0;
+            }
+            if ((dispTotal + refundAmt) > origPaid && isPartialHalt) {
+                origPaid = dispTotal + refundAmt;
+            }
+
+            html += '<div class="d-flex justify-content-between mb-1 text-muted">';
+            html += '<span>Original Sale Total</span><span>' + currencySymbol + origTotal.toFixed(2) + '</span>';
+            html += '</div>';
+
+            html += '<div class="d-flex justify-content-between mb-1 text-dark fw-medium">';
+            html += '<span>Original Amount Paid</span><span>' + currencySymbol + origPaid.toFixed(2) + '</span>';
+            html += '</div>';
+
+            if (debtRed > 0) {
+                html += '<div class="d-flex justify-content-between mb-1 text-info">';
+                html += '<span><i class="bi bi-person-dash me-1"></i>Credit Debt Cancellation</span><span>-' + currencySymbol + debtRed.toFixed(2) + '</span>';
+                html += '</div>';
+            }
+
+            if (refundAmt > 0) {
+                let refundLabel = isPartialReturn ? 'Sale Return Refund' : 'Refund in Progress';
+                let refundColor = 'text-warning-emphasis';
+                if (data.has_approved_pending_payout) {
+                    refundLabel = isPartialReturn ? 'Approved Return (Awaiting Payout)' : 'Approved Refund (Awaiting Payout)';
+                    refundColor = 'text-info-emphasis';
+                } else if (data.status_code === 'REFUNDED' || (data.refunds && data.refunds.some(r => r.payout_status === 'Paid / Completed'))) {
+                    refundLabel = isPartialReturn ? 'Return Refund Disbursed / Paid' : 'Refund Disbursed / Paid';
+                    refundColor = 'text-danger';
+                } else if (data.is_halted && !data.has_pending_refund) {
+                    refundLabel = 'Undispatched Excess to Refund';
+                    refundColor = 'text-warning-emphasis';
+                }
+                html += '<div class="d-flex justify-content-between mb-1 ' + refundColor + ' fw-semibold">';
+                html += '<span><i class="bi bi-arrow-counterclockwise me-1"></i>' + refundLabel + '</span><span>-' + currencySymbol + refundAmt.toFixed(2) + '</span>';
+                html += '</div>';
+            }
+
+            html += '<div class="d-flex justify-content-between fw-bold fs-5 border-top pt-2 mt-2 ' + (netRetained > 0 ? 'text-success' : 'text-secondary') + '">';
+            if (netRetained > 0) {
+                html += '<span>Net Goods Value Retained (Kept)</span><span>' + currencySymbol + netRetained.toFixed(2) + '</span>';
+            } else {
+                html += '<span>Net Goods Value Retained</span><span>' + currencySymbol + '0.00 (Refunded in Full)</span>';
+            }
+            html += '</div>';
+
+        } else {
+            html += '<div class="d-flex justify-content-between mb-1">';
+            html += '<span>Subtotal</span><span>' + currencySymbol + parseFloat(data.subtotal).toFixed(2) + '</span>';
+            html += '</div>';
+
+            if (data.discount_amount) {
+                html += '<div class="d-flex justify-content-between mb-1 text-danger">';
+                html += '<span>Discount</span><span>-' + currencySymbol + parseFloat(data.discount_amount).toFixed(2) + '</span>';
+                html += '</div>';
+            }
+            if (data.tax_amount) {
+                html += '<div class="d-flex justify-content-between mb-1">';
+                html += '<span>Tax</span><span>' + currencySymbol + parseFloat(data.tax_amount).toFixed(2) + '</span>';
+                html += '</div>';
+            }
+
+            html += '<div class="d-flex justify-content-between fw-bold fs-5 border-top pt-2">';
+            html += '<span>Total</span><span>' + currencySymbol + parseFloat(data.total).toFixed(2) + '</span>';
+            html += '</div>';
+
+            html += '<div class="d-flex justify-content-between mt-1 text-muted">';
+            html += '<span>Amount Paid</span><span>' + currencySymbol + parseFloat(data.amount_paid).toFixed(2) + '</span>';
+            html += '</div>';
+
+            if (data.overpayment_credited && parseFloat(data.overpayment_credited) > 0) {
+                html += '<div class="d-flex justify-content-between mt-1 text-info">';
+                html += '<span>Overage (Credited to Account)</span><span>' + currencySymbol + parseFloat(data.overpayment_credited).toFixed(2) + '</span>';
+                html += '</div>';
+            } else if (data.change_given && parseFloat(data.change_given) > 0 && !data.customer) {
+                html += '<div class="d-flex justify-content-between text-success">';
+                html += '<span>Change</span><span>' + currencySymbol + parseFloat(data.change_given).toFixed(2) + '</span>';
+                html += '</div>';
+            }
+        }
+
+        html += '</div>';
+        contentEl.innerHTML = html;
+    }
+
+    document.querySelectorAll('.sale-detail-link-ct').forEach(function (link) {
+        link.addEventListener('click', function (e) {
+            e.preventDefault();
+            const refId = this.dataset.referenceId;
+            if (!refId || (!refId.startsWith('S') && isNaN(parseInt(refId)))) return;
+
+            loadingEl.style.display = 'block';
+            contentEl.style.display = 'none';
+            printBtn.href = '/sales/' + refId + '/receipt/';
+            saleModal.show();
+
+            fetch('/sales/api/' + refId + '/detail/')
+                .then(function (r) { return r.json(); })
+                .then(function (data) {
+                    renderSaleDetail(data);
+                    loadingEl.style.display = 'none';
+                    contentEl.style.display = 'block';
+                })
+                .catch(function () {
+                    contentEl.innerHTML = '<div class="alert alert-danger">Failed to load sale details.</div>';
+                    loadingEl.style.display = 'none';
+                    contentEl.style.display = 'block';
+                });
+        });
+    });
+});
+</script>
 
 {% endblock %}

@@ -32,4 +32,18 @@ urlpatterns = [
     path('contacts/<int:pk>/notes/', superadmin_views.ContactMessageUpdateNotesView.as_view(), name='contact_notes'),
     path('contacts/<int:pk>/mark-read/', superadmin_views.ContactMessageMarkReadView.as_view(), name='contact_mark_read'),
     path('contacts/<int:pk>/delete/', superadmin_views.ContactMessageDeleteView.as_view(), name='contact_delete'),
+    
+    # Emails
+    path('emails/', superadmin_views.EmailListView.as_view(), name='email_list'),
+    path('emails/compose/', superadmin_views.EmailComposeView.as_view(), name='email_compose'),
+    
+    # Feature Messages
+    path('features/', superadmin_views.FeatureMessageListView.as_view(), name='feature_message_list'),
+    path('features/create/', superadmin_views.FeatureMessageCreateView.as_view(), name='feature_message_create'),
+    path('features/<int:pk>/', superadmin_views.FeatureMessageDetailView.as_view(), name='feature_message_detail'),
+    path('features/<int:pk>/send/', superadmin_views.FeatureMessageSendView.as_view(), name='feature_message_send'),
+    path('features/<int:pk>/edit/', superadmin_views.FeatureMessageUpdateView.as_view(), name='feature_message_edit'),
+    path('features/<int:pk>/toggle/', superadmin_views.FeatureMessageToggleView.as_view(), name='feature_message_toggle'),
+    path('features/<int:pk>/delete/', superadmin_views.FeatureMessageDeleteView.as_view(), name='feature_message_delete'),
+    path('features/upload-image/', superadmin_views.FeatureImageUploadView.as_view(), name='feature_image_upload'),
 ]

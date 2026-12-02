@@ -16,7 +16,13 @@ const ASSETS_TO_CACHE = [
 self.addEventListener('install', (event) => {
     event.waitUntil(
         caches.open(CACHE_NAME).then((cache) => {
-            return cache.addAll(ASSETS_TO_CACHE);
+            return Promise.all(
+                ASSETS_TO_CACHE.map(url => {
+                    return cache.add(url).catch(err => {
+                        console.warn(`[ServiceWorker] Failed to cache ${url}:`, err);
+                    });
+                })
+            );
         })
     );
     self.skipWaiting();
@@ -38,6 +44,9 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+    // Only handle GET requests - POST/PUT/DELETE should always go directly to network
+    if (event.request.method !== 'GET') return;
+
     const url = new URL(event.request.url);
 
     // API Strategy: Network First, then specific handling

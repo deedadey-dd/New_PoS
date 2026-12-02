@@ -5,6 +5,21 @@ from decimal import Decimal
 from django.db.models import Sum, Q
 
 
+def platform_context(request):
+    """
+    Add platform branding details to template context.
+    """
+    from django.conf import settings
+    return {
+        'PLATFORM_COMPANY_NAME': getattr(settings, 'PLATFORM_COMPANY_NAME', 'HendAxis PoS'),
+        'PLATFORM_EMAIL': getattr(settings, 'PLATFORM_EMAIL', 'sales@hendaxis.com'),
+        'PLATFORM_PHONE': getattr(settings, 'PLATFORM_PHONE', '+233538127939'),
+        'FRONTEND_URL': getattr(settings, 'FRONTEND_URL', 'https://pos.hendaxis.com'),
+        'TINYMCE_API_KEY': getattr(settings, 'TINYMCE_API_KEY', 'no-api-key'),
+        'GOOGLE_SITE_VERIFICATION': getattr(settings, 'GOOGLE_SITE_VERIFICATION', ''),
+    }
+
+
 def tenant_context(request):
     """
     Add tenant information to template context.
@@ -33,187 +48,248 @@ def tenant_context(request):
         context['shops_can_see_other_stock'] = tenant.shops_can_see_other_stock
         
         # Add notification data
-        from apps.notifications.models import Notification
+        from apps.notifications.models import Notification, BulletinPost, BulletinRead
         context['unread_notification_count'] = Notification.get_unread_count(user)
-        context['recent_notifications'] = Notification.get_recent_for_user(user, limit=5)
+        recent_notifs = list(Notification.get_recent_for_user(user, limit=5))
+        for notif in recent_notifs:
+            notif.target_url = notif.get_target_url(user)
+            notif.action_label = notif.get_action_label(user)
+        context['recent_notifications'] = recent_notifs
         
-        # Calculate cash on hand based on role
-        from apps.accounting.models import CashTransfer
+        # Calculate bulletin unread count
+        # This is a slightly simplified count for performance (we can just call the view's query)
+        from django.db.models import Q
+        qs = BulletinPost.objects.filter(tenant=tenant, is_active=True)
+        role_filter = Q(target_roles__isnull=True)
+        if user.role:
+            role_filter |= Q(target_roles=user.role)
+            
+        loc_filter = Q(target_locations__isnull=True)
+        if user.location:
+            loc_filter |= Q(target_locations=user.location)
+            
+        if role_name != 'ADMIN':
+            qs = qs.filter(role_filter, loc_filter).distinct()
+            
+        read_post_ids = BulletinRead.objects.filter(user=user).values_list('bulletin_post_id', flat=True)
+        unread_qs = qs.exclude(id__in=read_post_ids).order_by('-created_at')
+        context['bulletin_unread_count'] = unread_qs.count()
+        latest_bulletin = unread_qs.first()
+        if latest_bulletin:
+            latest_bulletin.target_url = latest_bulletin.get_target_url(user)
+            latest_bulletin.action_label = latest_bulletin.get_action_label(user)
+        context['latest_unread_bulletin'] = latest_bulletin
+
         
-        if role_name == 'SHOP_ATTENDANT':
-            # Cash from current open shift + sales made without a shift
-            from apps.sales.models import Shift, Sale
-            
-            cash_on_hand = Decimal('0')
-            
-            # 1. Cash from open shift
-            open_shift = Shift.objects.filter(
-                tenant=tenant,
-                attendant=user,
-                status='OPEN'
-            ).first()
-            
-            if open_shift:
-                # Cash from pure cash sales
+        # Add shop settings if user is assigned to a shop location
+        from apps.sales.models import ShopSettings
+        shop_settings = None
+        if user.location and user.location.location_type == 'SHOP':
+            try:
+                shop_settings = user.location.shop_settings
+            except (ShopSettings.DoesNotExist, AttributeError):
+                shop_settings, _ = ShopSettings.objects.get_or_create(
+                    tenant=tenant,
+                    shop=user.location,
+                    defaults={'receipt_printer_type': 'THERMAL_80MM', 'disallow_manual_momo_amount': True}
+                )
+        context['shop_settings'] = shop_settings
+
+        # Calculate cash on hand based on role and workflow
+        from apps.accounting.models import CashTransfer, BankTransfer
+        from apps.sales.models import Shift, Sale
+        from apps.customers.models import CustomerTransaction
+
+        if role_name in ['SHOP_ATTENDANT', 'SHOP_MANAGER', 'SHOP_CASHIER', 'ADMIN', 'ACCOUNTANT']:
+            # Check if using standard workflow (where Shop Manager / Admin holds all shop cash at location)
+            if not tenant.use_strict_sales_workflow and user.location and role_name in ['SHOP_MANAGER', 'ADMIN']:
+                location = user.location
+                
+                # All time cash sales at this location
+                from django.db.models import Case, When, F, Value
+                from django.db.models.functions import Coalesce
+                cash_paid_expr = Case(
+                    When(amount_paid__gt=Decimal('0.00'), then=F('amount_paid') - Coalesce(F('change_given'), Value(Decimal('0.00')))),
+                    default=F('total')
+                )
+                all_sales_agg = Sale.objects.filter(
+                    tenant=tenant, shop=location, status__in=['COMPLETED', 'PENDING_DISPATCH', 'PARTIALLY_DISPATCHED']
+                ).aggregate(
+                    cash_sales=Sum(cash_paid_expr, filter=Q(payment_method='CASH')),
+                    mixed_paid=Sum('amount_paid', filter=Q(payment_method='MIXED')),
+                )
+                cash_sales_val = (all_sales_agg['cash_sales'] or Decimal('0')) + (all_sales_agg['mixed_paid'] or Decimal('0'))
+                
+                # Customer Cash Payments
+                customer_payments = CustomerTransaction.objects.filter(
+                    tenant=tenant,
+                    performed_by__location=location,
+                    transaction_type='CREDIT',
+                    description__icontains='(CASH)'
+                ).exclude(description__icontains='ECASH').exclude(description__icontains='MOMO').aggregate(total=Sum('amount'))['total'] or Decimal('0')
+
+                # Cash transferred OUT of the location (deposits to accountant, expenditures)
+                deposits = CashTransfer.objects.filter(
+                    tenant=tenant, from_location=location, transfer_type='DEPOSIT', status='CONFIRMED'
+                ).exclude(
+                    to_user__role__name__in=['SHOP_MANAGER', 'SHOP_ATTENDANT', 'SHOP_CASHIER']
+                ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
+
+                expenditures = CashTransfer.objects.filter(
+                    tenant=tenant, from_location=location, transfer_type='EXPENDITURE', status='CONFIRMED'
+                ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
+                
+                # Floats received at the location
+                floats_received = CashTransfer.objects.filter(
+                    tenant=tenant, to_location=location, transfer_type='FLOAT', status='CONFIRMED'
+                ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
+                
+                # Bank transfers out
+                banked_cash = BankTransfer.objects.filter(
+                    tenant=tenant,
+                    accountant=user,
+                    fund_source='CASH'
+                ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
+                
+                context['cash_on_hand'] = cash_sales_val + customer_payments + floats_received - deposits - expenditures - banked_cash
+            else:
+                # Per-user Cash Tracking (Strict Sales Workflow & Individual Roles)
+                # Transfers IN: Confirmed deposits received by user
+                received = CashTransfer.objects.filter(
+                    tenant=tenant,
+                    to_user=user,
+                    status='CONFIRMED'
+                ).exclude(
+                    from_user=user
+                ).exclude(
+                    transfer_type='EXPENDITURE'
+                ).exclude(
+                    destination='BANK'
+                ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
+
+                # Transfers OUT: Sent by user
+                sent = CashTransfer.objects.filter(
+                    tenant=tenant,
+                    from_user=user,
+                    status__in=['CONFIRMED', 'PENDING'],
+                    transfer_type__in=['DEPOSIT', 'EXPENDITURE'],
+                ).exclude(
+                    to_user=user
+                ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
+
+                from apps.sales.models import RefundRequest
+                cash_refunded_sale_ids = RefundRequest.objects.filter(
+                    tenant=tenant,
+                    paid_by=user,
+                    status='APPROVED',
+                    payout_status='PAID',
+                    refund_method='CASH',
+                    is_partial_halt=False,
+                ).values_list('sale_id', flat=True)
+
+                # Own cash collected from sales where this user is the cashier (or attendant if no cashier assigned)
+                from django.db.models import Case, When, F, Value
+                from django.db.models.functions import Coalesce
+                cash_paid_expr = Case(
+                    When(amount_paid__gt=Decimal('0.00'), then=F('amount_paid') - Coalesce(F('change_given'), Value(Decimal('0.00')))),
+                    default=F('total')
+                )
                 cash_sales = Sale.objects.filter(
                     tenant=tenant,
-                    shift=open_shift,
-                    status='COMPLETED',
                     payment_method='CASH'
-                ).aggregate(total=Sum('total'))['total'] or Decimal('0')
-                # Cash portion from mixed payments (partial cash + credit)
-                mixed_cash = Sale.objects.filter(
+                ).filter(
+                    Q(status__in=['COMPLETED', 'PENDING_DISPATCH', 'PARTIALLY_DISPATCHED']) |
+                    Q(status='REFUNDED', id__in=cash_refunded_sale_ids)
+                ).filter(
+                    Q(cashier=user) | Q(cashier__isnull=True, attendant=user)
+                ).aggregate(total=Sum(cash_paid_expr))['total'] or Decimal('0')
+
+                mixed_sales = Sale.objects.filter(
                     tenant=tenant,
-                    shift=open_shift,
-                    status='COMPLETED',
                     payment_method='MIXED'
+                ).filter(
+                    Q(status__in=['COMPLETED', 'PENDING_DISPATCH', 'PARTIALLY_DISPATCHED']) |
+                    Q(status='REFUNDED', id__in=cash_refunded_sale_ids)
+                ).filter(
+                    Q(cashier=user) | Q(cashier__isnull=True, attendant=user)
                 ).aggregate(total=Sum('amount_paid'))['total'] or Decimal('0')
-                shift_cash = cash_sales + mixed_cash
-                cash_on_hand += open_shift.opening_cash + shift_cash
-            
-            # 2. Cash from shiftless sales (sales made without opening a shift)
-            # These are sales where shift is null and not yet transferred
-            shiftless_cash_sales = Sale.objects.filter(
-                tenant=tenant,
-                attendant=user,
-                shift__isnull=True,
-                status='COMPLETED',
-                payment_method='CASH'
-            ).aggregate(total=Sum('total'))['total'] or Decimal('0')
-            shiftless_mixed = Sale.objects.filter(
-                tenant=tenant,
-                attendant=user,
-                shift__isnull=True,
-                status='COMPLETED',
-                payment_method='MIXED'
-            ).aggregate(total=Sum('amount_paid'))['total'] or Decimal('0')
-            shiftless_cash = shiftless_cash_sales + shiftless_mixed
-            
-            # Add customer cash payments received (even outside shift)
-            # Only count explicit (CASH) payments, not (ECASH)
-            from apps.customers.models import CustomerTransaction
-            customer_payments = CustomerTransaction.objects.filter(
-                tenant=tenant,
-                performed_by=user,
-                transaction_type='CREDIT',
-                description__icontains='(CASH)'
-            ).exclude(
-                description__icontains='ECASH'
-            ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
-            
-            # Subtract any pending or confirmed transfers already made
-            transferred = CashTransfer.objects.filter(
-                tenant=tenant,
-                from_user=user,
-                status__in=['PENDING', 'CONFIRMED']
-            ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
-            
-            # Total cash on hand = shift cash + shiftless cash + customer payments - already transferred
-            cash_on_hand += shiftless_cash + customer_payments
-            cash_on_hand = max(Decimal('0'), cash_on_hand - transferred)
-            
-            context['cash_on_hand'] = cash_on_hand
-        
-        elif role_name == 'SHOP_MANAGER':
-            # Cash received from attendants (confirmed) minus sent to accountant
-            # Plus own sales made directly (with or without shift)
-            # Plus customer payments received in cash
-            from apps.sales.models import Shift, Sale
-            from apps.customers.models import CustomerTransaction
-            
-            received = CashTransfer.objects.filter(
-                tenant=tenant,
-                to_user=user,
-                status='CONFIRMED'
-            ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
-            
-            sent = CashTransfer.objects.filter(
-                tenant=tenant,
-                from_user=user,
-                status='CONFIRMED',
-                # Only count outgoing cash: deposits to accountant + shop-cash expenditures
-                transfer_type__in=['DEPOSIT', 'EXPENDITURE'],
-            ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
-            
-            # Cash from current open shift (if manager has one)
-            open_shift_cash = Decimal('0')
-            open_shift = Shift.objects.filter(
-                tenant=tenant,
-                attendant=user,
-                status='OPEN'
-            ).first()
-            
-            if open_shift:
-                # Cash from pure cash sales in this shift
-                shift_cash_sales = Sale.objects.filter(
+
+                # Add back disbursed partial halt and partial return cash refunds
+                # (because execute_payout reduces amount_paid by refund_amount, while refund_cash_payouts also subtracts refund_amount)
+                partial_refund_addback = RefundRequest.objects.filter(
                     tenant=tenant,
-                    shift=open_shift,
-                    status='COMPLETED',
-                    payment_method='CASH'
-                ).aggregate(total=Sum('total'))['total'] or Decimal('0')
-                # Cash portion from mixed payments in this shift
-                shift_mixed = Sale.objects.filter(
+                    paid_by=user,
+                    status='APPROVED',
+                    payout_status='PAID',
+                    refund_method='CASH',
+                    sale__payment_method__in=['CASH', 'MIXED']
+                ).filter(
+                    Q(is_partial_halt=True) | Q(is_partial_return=True)
+                ).aggregate(total=Sum('refund_amount'))['total'] or Decimal('0')
+
+                own_sales = cash_sales + mixed_sales + partial_refund_addback
+
+                # Opening cash from currently OPEN shift run by user
+                open_shift_opening_cash = Shift.objects.filter(
                     tenant=tenant,
-                    shift=open_shift,
-                    status='COMPLETED',
-                    payment_method='MIXED'
-                ).aggregate(total=Sum('amount_paid'))['total'] or Decimal('0')
-                open_shift_cash = open_shift.opening_cash + shift_cash_sales + shift_mixed
-            
-            # Add own shiftless cash sales (made directly by manager without a shift)
-            shiftless_cash_sales = Sale.objects.filter(
-                tenant=tenant,
-                attendant=user,
-                shift__isnull=True,
-                status='COMPLETED',
-                payment_method='CASH'
-            ).aggregate(total=Sum('total'))['total'] or Decimal('0')
-            shiftless_mixed = Sale.objects.filter(
-                tenant=tenant,
-                attendant=user,
-                shift__isnull=True,
-                status='COMPLETED',
-                payment_method='MIXED'
-            ).aggregate(total=Sum('amount_paid'))['total'] or Decimal('0')
-            own_sales = shiftless_cash_sales + shiftless_mixed
-            
-            # Add customer cash payments received (payments on account)
-            # Only count explicit (CASH) payments, not (ECASH)
-            customer_payments = CustomerTransaction.objects.filter(
-                tenant=tenant,
-                performed_by=user,
-                transaction_type='CREDIT',  # CREDIT = payment received
-                description__icontains='(CASH)'  # Only cash payments
-            ).exclude(
-                description__icontains='ECASH'
-            ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
-            
-            context['cash_on_hand'] = received - sent + open_shift_cash + own_sales + customer_payments
-        
-        elif role_name == 'ACCOUNTANT':
-            # All deposits received minus any sent out
-            received = CashTransfer.objects.filter(
-                tenant=tenant,
-                to_user=user,
-                status='CONFIRMED'
-            ).exclude(
-                transfer_type='EXPENDITURE'  # Exclude shop-cash expenditures — money went to expense, not to accountant
-            ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
-            
-            sent = CashTransfer.objects.filter(
-                tenant=tenant,
-                from_user=user,
-                status='CONFIRMED'
-            ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
-            
-            # Subtract Bank Transfers
-            from apps.accounting.models import BankTransfer
-            banked_cash = BankTransfer.objects.filter(tenant=tenant, fund_source='CASH').aggregate(total=Sum('amount'))['total'] or Decimal('0')
-            
-            context['cash_on_hand'] = received - sent - banked_cash
+                    attendant=user,
+                    status='OPEN'
+                ).aggregate(total=Sum('opening_cash'))['total'] or Decimal('0')
+
+                # Customer cash payments received by user
+                customer_payments = CustomerTransaction.objects.filter(
+                    tenant=tenant,
+                    performed_by=user,
+                    transaction_type='CREDIT',
+                    description__icontains='(CASH)'
+                ).exclude(
+                    description__icontains='ECASH'
+                ).exclude(
+                    description__icontains='MOMO'
+                ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
+
+                # Bank transfers in cash made by user
+                banked_cash = BankTransfer.objects.filter(
+                    tenant=tenant,
+                    accountant=user,
+                    fund_source='CASH'
+                ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
+
+                # Customer credit cash payouts by user
+                credit_payouts = CustomerTransaction.objects.filter(
+                    tenant=tenant,
+                    performed_by=user,
+                    transaction_type='DEBIT'
+                ).filter(
+                    Q(description__icontains='Credit payout') | Q(description__icontains='payout to customer')
+                ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
+
+                from apps.sales.models import RefundRequest
+                refund_cash_payouts = RefundRequest.objects.filter(
+                    tenant=tenant,
+                    paid_by=user,
+                    status='APPROVED',
+                    payout_status='PAID',
+                    refund_method='CASH'
+                ).aggregate(total=Sum('refund_amount'))['total'] or Decimal('0')
+
+                total_cash = (
+                    received
+                    - sent
+                    + own_sales
+                    + customer_payments
+                    + open_shift_opening_cash
+                    - banked_cash
+                    - credit_payouts
+                    - refund_cash_payouts
+                )
+                if role_name == 'SHOP_ATTENDANT':
+                    context['cash_on_hand'] = max(Decimal('0'), total_cash)
+                else:
+                    context['cash_on_hand'] = total_cash
         
         # Add total credit debt for managers/admin
-        if role_name in ['SHOP_MANAGER', 'ADMIN', 'ACCOUNTANT']:
+        if role_name in ['SHOP_MANAGER', 'ADMIN', 'ACCOUNTANT', 'SHOP_CASHIER']:
             from apps.customers.models import Customer
             # Base filter: active customers with positive balance (debt owed to shop)
             debt_filter = {
@@ -222,7 +298,7 @@ def tenant_context(request):
                 'current_balance__gt': 0,
             }
             # Shop managers only see debt from their own shop's customers
-            if role_name == 'SHOP_MANAGER' and user.location and user.location.location_type == 'SHOP':
+            if role_name in ['SHOP_MANAGER', 'SHOP_CASHIER'] and user.location and user.location.location_type == 'SHOP':
                 debt_filter['shop'] = user.location
             
             total_debt = Customer.objects.filter(
@@ -231,7 +307,7 @@ def tenant_context(request):
             context['total_credit_debt'] = total_debt
         
         # Pending transfers count (for badge)
-        if role_name in ['SHOP_MANAGER', 'ACCOUNTANT', 'ADMIN']:
+        if role_name in ['SHOP_MANAGER', 'ACCOUNTANT', 'ADMIN', 'SHOP_CASHIER']:
             context['pending_transfers_count'] = CashTransfer.objects.filter(
                 tenant=tenant,
                 to_user=user,
@@ -239,74 +315,110 @@ def tenant_context(request):
             ).count()
         
         # Digital Balances (E-Cash and Momo)
-        if role_name in ['ACCOUNTANT', 'AUDITOR', 'SHOP_MANAGER']:
+        if role_name in ['ACCOUNTANT', 'AUDITOR', 'SHOP_MANAGER', 'SHOP_CASHIER', 'ADMIN']:
             from apps.sales.models import Sale
             from apps.customers.models import CustomerTransaction
             
             try:
                 # E-CASH BALANCE
-                ecash_sales_q = Q(tenant=tenant, status='COMPLETED', payment_method='ECASH')
+                ecash_sales_q = Q(tenant=tenant, status__in=['COMPLETED', 'PENDING_DISPATCH'], payment_method='ECASH')
                 ecash_ct_q = Q(tenant=tenant, transaction_type='CREDIT', description__icontains='ECASH')
                 
-                if role_name == 'SHOP_MANAGER' and user.location and user.location.location_type == 'SHOP':
-                    # Shop Manager sees UNCONFIRMED e-cash
-                    shop_sales = Sale.objects.filter(ecash_sales_q, shop=user.location, is_accountant_confirmed=False).aggregate(total=Sum('amount_paid'))['total'] or Decimal('0')
-                    shop_ct = CustomerTransaction.objects.filter(ecash_ct_q, performed_by__location=user.location, is_accountant_confirmed=False).aggregate(total=Sum('amount'))['total'] or Decimal('0')
-                    context['ecash_balance'] = shop_sales + shop_ct
+                if role_name in ['SHOP_MANAGER', 'SHOP_CASHIER', 'ADMIN'] and user.location and user.location.location_type == 'SHOP':
+                    # Shop balance based on the Ledger for this shop
+                    from apps.payments.models import ECashLedger
+                    context['ecash_balance'] = ECashLedger.get_shop_balance(tenant, user.location)
                 else:
-                    # Accountant sees CONFIRMED e-cash minus BANK TRANSFERS
-                    acc_sales = Sale.objects.filter(ecash_sales_q, is_accountant_confirmed=True).aggregate(total=Sum('amount_paid'))['total'] or Decimal('0')
-                    acc_ct = CustomerTransaction.objects.filter(ecash_ct_q, is_accountant_confirmed=True).aggregate(total=Sum('amount'))['total'] or Decimal('0')
+                    # Accountant / Admin sees Total Withdrawn ECash minus BANK TRANSFERS
+                    from apps.payments.models import ECashWithdrawal
+                    total_withdrawn = ECashWithdrawal.objects.filter(tenant=tenant, status='COMPLETED').aggregate(total=Sum('amount'))['total'] or Decimal('0')
+                    
+                    # Add legacy DigitalFundWithdrawals just in case
+                    from apps.accounting.models import DigitalFundWithdrawal
+                    legacy_withdrawn = DigitalFundWithdrawal.objects.filter(tenant=tenant, fund_source='ECASH').aggregate(total=Sum('amount'))['total'] or Decimal('0')
+                    
+                    # Add direct customer E-Cash payments received by accountant
+                    customer_ecash_payments = CustomerTransaction.objects.filter(
+                        tenant=tenant,
+                        performed_by=user,
+                        transaction_type='CREDIT',
+                        description__icontains='ECASH'
+                    ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
                     
                     # Subtract Bank Transfers
                     from apps.accounting.models import BankTransfer
                     banked_ecash = BankTransfer.objects.filter(tenant=tenant, fund_source='ECASH').aggregate(total=Sum('amount'))['total'] or Decimal('0')
                     
-                    context['ecash_balance'] = acc_sales + acc_ct - banked_ecash
+                    context['ecash_balance'] = (total_withdrawn + legacy_withdrawn + customer_ecash_payments) - banked_ecash
             except Exception as e:
                 context['ecash_balance'] = Decimal('0')
                 
             try:
                 # MOMO BALANCE
                 if tenant.allow_momo_payments:
-                    momo_sales_q = Q(tenant=tenant, status='COMPLETED', payment_method='MOMO')
+                    momo_sales_q = Q(tenant=tenant, status__in=['COMPLETED', 'PENDING_DISPATCH', 'PARTIALLY_DISPATCHED'], payment_method='MOMO')
                     momo_ct_q = Q(tenant=tenant, transaction_type='CREDIT', description__icontains='MOMO')
                     
-                    if role_name == 'SHOP_MANAGER' and user.location and user.location.location_type == 'SHOP':
-                        # Shop Manager sees UNCONFIRMED momo
-                        shop_sales = Sale.objects.filter(momo_sales_q, shop=user.location, is_accountant_confirmed=False).aggregate(total=Sum('amount_paid'))['total'] or Decimal('0')
-                        shop_ct = CustomerTransaction.objects.filter(momo_ct_q, performed_by__location=user.location, is_accountant_confirmed=False).aggregate(total=Sum('amount'))['total'] or Decimal('0')
-                        context['momo_balance'] = shop_sales + shop_ct
+                    if role_name in ['SHOP_MANAGER', 'SHOP_CASHIER', 'ADMIN'] and user.location and user.location.location_type == 'SHOP':
+                        # Shop sees all net momo MINUS DigitalFundWithdrawal and MoMo refunds
+                        from django.db.models import Case, When, F, Value
+                        from django.db.models.functions import Coalesce
+                        momo_paid_expr = Case(
+                            When(amount_paid__gt=Decimal('0.00'), then=F('amount_paid') - Coalesce(F('change_given'), Value(Decimal('0.00')))),
+                            default=F('total')
+                        )
+                        shop_sales = Sale.objects.filter(momo_sales_q, shop=user.location).aggregate(total=Sum(momo_paid_expr))['total'] or Decimal('0')
+                        shop_ct = CustomerTransaction.objects.filter(momo_ct_q, performed_by__location=user.location).aggregate(total=Sum('amount'))['total'] or Decimal('0')
+                        from apps.accounting.models import DigitalFundWithdrawal
+                        withdrawn = DigitalFundWithdrawal.objects.filter(tenant=tenant, shop=user.location, fund_source='MOMO').aggregate(total=Sum('amount'))['total'] or Decimal('0')
+                        
+                        context['momo_balance'] = shop_sales + shop_ct - withdrawn
                     else:
-                        # Accountant sees CONFIRMED momo minus BANK TRANSFERS
-                        acc_sales = Sale.objects.filter(momo_sales_q, is_accountant_confirmed=True).aggregate(total=Sum('amount_paid'))['total'] or Decimal('0')
-                        acc_ct = CustomerTransaction.objects.filter(momo_ct_q, is_accountant_confirmed=True).aggregate(total=Sum('amount'))['total'] or Decimal('0')
+                        # Accountant sees Total Withdrawn Momo minus BANK TRANSFERS
+                        from apps.accounting.models import DigitalFundWithdrawal
+                        total_withdrawn = DigitalFundWithdrawal.objects.filter(tenant=tenant, fund_source='MOMO').aggregate(total=Sum('amount'))['total'] or Decimal('0')
+                        
+                        # Add direct customer Momo payments received by accountant
+                        customer_momo_payments = CustomerTransaction.objects.filter(
+                            tenant=tenant,
+                            performed_by=user,
+                            transaction_type='CREDIT',
+                            description__icontains='MOMO'
+                        ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
                         
                         # Subtract Bank Transfers
                         from apps.accounting.models import BankTransfer
                         banked_momo = BankTransfer.objects.filter(tenant=tenant, fund_source='MOMO').aggregate(total=Sum('amount'))['total'] or Decimal('0')
                         
-                        context['momo_balance'] = acc_sales + acc_ct - banked_momo
+                        context['momo_balance'] = (total_withdrawn + customer_momo_payments) - banked_momo
             except Exception:
                 context['momo_balance'] = Decimal('0')
         
         # Low stock products for the user's location (Stock Alerts)
-        if user.location and role_name in ['SHOP_MANAGER', 'SHOP_ATTENDANT', 'STORES_MANAGER', 'PRODUCTION_MANAGER', 'ADMIN']:
+        if user.location and role_name in ['SHOP_MANAGER', 'SHOP_ATTENDANT', 'STORES_MANAGER', 'PRODUCTION_MANAGER', 'ADMIN', 'SHOP_CASHIER']:
             from apps.inventory.models import Product, InventoryLedger
-            from django.db.models import Value, Case, When, CharField
             
             user_location = user.location
+            
+            # Efficiently get all stock at this location
+            stock_data = InventoryLedger.objects.filter(
+                tenant=tenant,
+                location=user_location
+            ).values('product_id').annotate(
+                total_qty=Sum('quantity')
+            )
+            stock_map = {item['product_id']: item['total_qty'] or Decimal('0') for item in stock_data}
             
             # Get products with their stock at user's location
             products = Product.objects.filter(
                 tenant=tenant,
                 is_active=True,
                 reorder_level__gt=0  # Only products with a reorder level set
-            )
+            ).only('id', 'name', 'reorder_level')
             
             low_stock_list = []
             for product in products:
-                stock_qty = product.get_stock_at_location(user_location)
+                stock_qty = stock_map.get(product.id, Decimal('0'))
                 
                 if stock_qty <= product.reorder_level:
                     # Determine severity
@@ -328,5 +440,19 @@ def tenant_context(request):
             
             context['low_stock_products'] = low_stock_list[:10]  # Limit to top 10
             context['low_stock_count'] = len(low_stock_list)
+            
+        # Price Change Alerts for Shop Manager
+        if role_name == 'SHOP_MANAGER':
+            from datetime import timedelta
+            from django.utils import timezone
+            fourteen_days_ago = timezone.now() - timedelta(days=14)
+            price_notifications = Notification.objects.filter(
+                user=user, 
+                notification_type='PRICE_CHANGE', 
+                is_read=False,
+                created_at__gte=fourteen_days_ago
+            ).order_by('-created_at')
+            context['price_change_notifications'] = price_notifications[:10]
+            context['price_change_count'] = price_notifications.count()
     
     return context

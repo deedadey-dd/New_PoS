@@ -80,7 +80,7 @@
             </tr>
             <tr>
                 <td>Attendant:</td>
-                <td class="text-right">{{ shift.attendant.get_full_name|default:shift.attendant.email }}</td>
+                <td class="text-right">{% if shift.attendant %}{{ shift.attendant.get_full_name|default:shift.attendant.email }}{% else %}-{% endif %}</td>
             </tr>
             <tr>
                 <td>Opened:</td>
@@ -104,6 +104,18 @@
             <span>Cash Sales:</span>
             <span>+ {{ current_tenant.currency_symbol|default:'$' }}{{ shift.total_sales|floatformat:"2g" }}</span>
         </div>
+        {% if shift.refund_payouts > 0 %}
+        <div class="totals-row" style="color: #c00;">
+            <span>Cash Refunds:</span>
+            <span>- {{ current_tenant.currency_symbol|default:'$' }}{{ shift.refund_payouts|floatformat:"2g" }}</span>
+        </div>
+        {% endif %}
+        {% if shift.momo_refund_payouts > 0 %}
+        <div class="totals-row" style="color: #666;">
+            <span>Local Momo Refunds:</span>
+            <span>- {{ current_tenant.currency_symbol|default:'$' }}{{ shift.momo_refund_payouts|floatformat:"2g" }}</span>
+        </div>
+        {% endif %}
         <div class="totals-row total">
             <span>Expected Cash:</span>
             <span>{{ current_tenant.currency_symbol|default:'$' }}{{ shift.expected_cash|floatformat:"2g" }}</span>
@@ -140,7 +152,7 @@
         <div style="width: 45%; text-align: center; font-size: 12px;">
             <div style="border-bottom: 1px solid #000; height: 40px; margin-bottom: 5px;"></div>
             Attendant Signature<br>
-            <small>{{ shift.attendant.get_full_name|default:shift.attendant.email }}</small>
+            <small>{% if shift.attendant %}{{ shift.attendant.get_full_name|default:shift.attendant.email }}{% else %}-{% endif %}</small>
         </div>
         <div style="width: 45%; text-align: center; font-size: 12px;">
             <div style="border-bottom: 1px solid #000; height: 40px; margin-bottom: 5px;"></div>

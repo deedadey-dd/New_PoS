@@ -1,0 +1,262 @@
+{% extends 'base.html' %}
+
+{% block title %}Bulletin Board - {{ current_tenant.name }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+    <div class="row mb-4 align-items-center">
+        <div class="col-md-6">
+            <h2 class="mb-0">
+                <i class="bi bi-megaphone me-2 text-primary"></i>Bulletin Board
+            </h2>
+            <p class="text-muted mb-0">Announcements, price alerts, and updates from your organization.</p>
+        </div>
+        <div class="col-md-6 text-md-end mt-3 mt-md-0">
+            {% if bulletin_unread_count > 0 %}
+            <form method="POST" action="{% url 'notifications:bulletin_mark_all_read' %}" class="d-inline">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-outline-secondary me-2">
+                    <i class="bi bi-check-all me-1"></i>Mark All Read
+                </button>
+            </form>
+            {% endif %}
+            {% if can_post %}
+            <a href="{% url 'notifications:bulletin_post_create' %}" class="btn btn-primary">
+                <i class="bi bi-pencil-square me-1"></i>New Post
+            </a>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="{% if can_post %}col-lg-8{% else %}col-lg-8 mx-auto{% endif %}">
+            {% if posts %}
+                {% for post in posts %}
+                <div class="card shadow-sm mb-4 border-0 {% if post.id not in read_post_ids %}border-start border-primary border-4{% endif %}">
+                    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center border-bottom-0">
+                        <div class="d-flex align-items-center">
+                            {% if post.post_type == 'ANNOUNCEMENT' %}
+                            <div class="bg-info bg-opacity-10 text-info rounded p-2 me-3">
+                                <i class="bi bi-info-circle fs-4"></i>
+                            </div>
+                            {% elif post.post_type == 'PRICE_ALERT' %}
+                            <div class="bg-warning bg-opacity-10 text-warning rounded p-2 me-3">
+                                <i class="bi bi-currency-dollar fs-4"></i>
+                            </div>
+                            {% elif post.post_type == 'SYSTEM_UPDATE' %}
+                            <div class="bg-primary bg-opacity-10 text-primary rounded p-2 me-3" title="System Update">
+                                <i class="bi bi-shield-check fs-4"></i>
+                            </div>
+                            {% else %}
+                            <div class="bg-secondary bg-opacity-10 text-secondary rounded p-2 me-3">
+                                <i class="bi bi-chat-text fs-4"></i>
+                            </div>
+                            {% endif %}
+                            
+                            <div>
+                                <a href="{% url 'notifications:bulletin_open' post.pk %}" class="text-decoration-none text-dark d-inline-block">
+                                    <h5 class="mb-0 fw-bold">{{ post.title }}</h5>
+                                </a>
+                                <div class="text-muted small mt-1">
+                                    <i class="bi bi-person me-1"></i>{% if post.created_by %}{{ post.created_by.get_full_name|default:post.created_by.email }}{% else %}-{% endif %}
+                                    <span class="mx-1">&bull;</span>
+                                    <i class="bi bi-clock me-1"></i>{{ post.created_at|date:"M d, Y h:i A" }}
+                                    
+                                    {% if post.target_roles.exists %}
+                                        {% for role in post.target_roles.all %}
+                                        <span class="badge bg-secondary ms-1">{{ role.get_name_display|default:role.name }}</span>
+                                        {% endfor %}
+                                    {% endif %}
+                                    {% if post.target_locations.exists %}
+                                        {% for loc in post.target_locations.all %}
+                                        <span class="badge bg-secondary ms-1">@ {{ loc.name }}</span>
+                                        {% endfor %}
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="d-flex align-items-center">
+                            {% if post.id not in read_post_ids %}
+                            <span class="badge bg-primary rounded-pill me-3" id="badge-{{ post.id }}">New</span>
+                            <button class="btn btn-sm btn-outline-success mark-read-btn" data-post-id="{{ post.id }}">
+                                <i class="bi bi-check2"></i> Mark Read
+                            </button>
+                            {% endif %}
+                            
+                            {% if request.user == post.created_by or role_name == 'ADMIN' %}
+                            <form method="POST" action="{% url 'notifications:bulletin_post_delete' post.id %}" class="ms-2" onsubmit="return confirm('Are you sure you want to delete this post?');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-outline-danger">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </form>
+                            {% endif %}
+                        </div>
+                    </div>
+                    <div class="card-body py-3 pt-0 ps-5">
+                        <div class="ps-3 ms-2 text-dark" style="white-space: pre-wrap;">{{ post.body }}</div>
+                    </div>
+                    {% if post.target_url %}
+                    <div class="card-footer bg-white border-top-0 pt-0 pb-3 ps-5">
+                        <div class="ps-3 ms-2">
+                            <a href="{% url 'notifications:bulletin_open' post.pk %}" class="btn btn-sm btn-outline-primary rounded-pill px-3">
+                                <i class="bi bi-box-arrow-up-right me-1"></i>{{ post.action_label|default:"View Details" }}
+                            </a>
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+                {% endfor %}
+                
+                {% include 'includes/multi_pagination.html' with page_obj=page_obj %}
+            {% else %}
+                <div class="card border-0 shadow-sm">
+                    <div class="card-body text-center py-5">
+                        <i class="bi bi-mailbox2 fs-1 text-muted mb-3 d-block"></i>
+                        <h4 class="text-muted">No messages right now</h4>
+                        <p class="text-muted mb-0">Check back later for updates and announcements.</p>
+                    </div>
+                </div>
+            {% endif %}
+        </div>
+        
+        {% if can_post %}
+        <div class="col-lg-4">
+            <div class="card shadow-sm border-0 sticky-top" style="top: 20px; z-index: 1;">
+                <div class="card-header bg-white py-3">
+                    <h5 class="mb-0 fw-bold"><i class="bi bi-clock-history me-2 text-primary"></i>Your History</h5>
+                    <form style="display:none;" id="history-csrf-form">{% csrf_token %}</form>
+                </div>
+                <div class="card-body p-0" style="max-height: 70vh; overflow-y: auto;">
+                    {% if not history_pinned_posts and not history_recent_posts %}
+                    <div class="p-4 text-center text-muted">
+                        <small>No previous posts found.</small>
+                    </div>
+                    {% else %}
+                        <div class="list-group list-group-flush">
+                            {% for h_post in history_pinned_posts %}
+                            <div class="list-group-item list-group-item-action bg-light p-3">
+                                <div class="d-flex w-100 justify-content-between align-items-center mb-1">
+                                    <a href="{% url 'notifications:bulletin_open' h_post.id %}" class="text-decoration-none text-dark d-inline-block text-truncate" style="max-width: 70%;">
+                                        <h6 class="mb-0 text-truncate text-primary-hover">{{ h_post.title }}</h6>
+                                    </a>
+                                    <div>
+                                        <button class="btn btn-sm btn-link text-warning p-0 me-2 toggle-pin-btn" data-post-id="{{ h_post.id }}" title="Unpin post">
+                                            <i class="bi bi-pin-fill"></i>
+                                        </button>
+                                        <a href="{% url 'notifications:bulletin_post_create' %}?repost={{ h_post.id }}" class="btn btn-sm btn-link text-primary p-0" title="Repost">
+                                            <i class="bi bi-arrow-repeat fs-5"></i>
+                                        </a>
+                                    </div>
+                                </div>
+                                <small class="text-muted d-block text-truncate">{{ h_post.body }}</small>
+                            </div>
+                            {% endfor %}
+                            
+                            {% for h_post in history_recent_posts %}
+                            <div class="list-group-item list-group-item-action p-3">
+                                <div class="d-flex w-100 justify-content-between align-items-center mb-1">
+                                    <a href="{% url 'notifications:bulletin_open' h_post.id %}" class="text-decoration-none text-dark d-inline-block text-truncate" style="max-width: 70%;">
+                                        <h6 class="mb-0 text-truncate text-primary-hover">{{ h_post.title }}</h6>
+                                    </a>
+                                    <div>
+                                        <button class="btn btn-sm btn-link text-muted p-0 me-2 toggle-pin-btn" data-post-id="{{ h_post.id }}" title="Pin post">
+                                            <i class="bi bi-pin"></i>
+                                        </button>
+                                        <a href="{% url 'notifications:bulletin_post_create' %}?repost={{ h_post.id }}" class="btn btn-sm btn-link text-primary p-0" title="Repost">
+                                            <i class="bi bi-arrow-repeat fs-5"></i>
+                                        </a>
+                                    </div>
+                                </div>
+                                <small class="text-muted d-block text-truncate">{{ h_post.body }}</small>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const markReadBtns = document.querySelectorAll('.mark-read-btn');
+    
+    markReadBtns.forEach(btn => {
+        btn.addEventListener('click', function() {
+            const postId = this.getAttribute('data-post-id');
+            const url = `/notifications/bulletin/${postId}/read/`;
+            
+            fetch(url, {
+                method: 'GET',
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest'
+                }
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.status === 'success') {
+                    // Hide the button and the badge
+                    this.style.display = 'none';
+                    const badge = document.getElementById(`badge-${postId}`);
+                    if (badge) badge.style.display = 'none';
+                    
+                    // Remove the unread styling from the card
+                    const card = this.closest('.card');
+                    card.classList.remove('border-start', 'border-primary', 'border-4');
+                }
+            });
+        });
+    });
+
+    const togglePinBtns = document.querySelectorAll('.toggle-pin-btn');
+    togglePinBtns.forEach(btn => {
+        btn.addEventListener('click', function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            
+            const postId = this.getAttribute('data-post-id');
+            const url = `/notifications/bulletin/${postId}/pin/`;
+            
+            // Look for CSRF token in any form
+            let csrfToken = '';
+            const csrfInputs = document.querySelectorAll('input[name=csrfmiddlewaretoken]');
+            if (csrfInputs.length > 0) {
+                csrfToken = csrfInputs[0].value;
+            }
+            
+            fetch(url, {
+                method: 'POST',
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRFToken': csrfToken
+                }
+            })
+            .then(response => {
+                if (!response.ok) {
+                    alert('Server error: ' + response.status);
+                    return null;
+                }
+                return response.json();
+            })
+            .then(data => {
+                if (data && data.status === 'success') {
+                    window.location.reload();
+                } else if (data) {
+                    alert('Error: Could not pin the post.');
+                }
+            })
+            .catch(err => {
+                console.error(err);
+                alert('Network error while pinning.');
+            });
+        });
+    });
+});
+</script>
+{% endblock %}

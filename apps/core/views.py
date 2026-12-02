@@ -11,13 +11,23 @@ from django.views import View
 from django.views.generic import ListView, CreateView, UpdateView, DeleteView
 from django.urls import reverse_lazy
 from django.db.models import Count
-from django.http import JsonResponse
+from django.http import JsonResponse, HttpResponse
 from django.core.mail import send_mail
 from django.views.decorators.csrf import csrf_exempt
 from django.utils.decorators import method_decorator
 from django.conf import settings
 
 from .models import Tenant, Location, Role, User
+
+
+def google_verification_view(request, code):
+    """
+    Serve Google Search Console HTML verification files dynamically.
+    E.g., /google1234567890abcdef.html
+    Returns: 'google-site-verification: google1234567890abcdef.html'
+    """
+    content = f"google-site-verification: google{code}.html"
+    return HttpResponse(content, content_type="text/html")
 from .forms import (
     LoginForm, TenantSetupForm, LocationForm, 
     UserCreateForm, UserEditForm, TenantSettingsForm
@@ -75,6 +85,16 @@ class DemoAutoLoginView(View):
             'attendant1': 'attendant1@demo.com',
             'manager2': 'manager2@demo.com',
             'attendant2': 'attendant2@demo.com',
+            
+            # Strict Workflow Roles
+            'admin_strict': 'strict_admin@demo.com',
+            'auditor_strict': 'strict_auditor@demo.com',
+            'accountant_strict': 'strict_accountant@demo.com',
+            'production_strict': 'strict_production@demo.com',
+            'stores_strict': 'strict_stores@demo.com',
+            'manager1_strict': 'strict_manager1@demo.com',
+            'cashier_strict': 'strict_cashier@demo.com',
+            'attendant1_strict': 'strict_attendant1@demo.com',
         }
         
         email = email_map.get(role)
@@ -83,7 +103,7 @@ class DemoAutoLoginView(View):
             return redirect('core:demo_hub')
             
         try:
-            user = User.objects.get(email=email, tenant__name="Demo Company")
+            user = User.objects.get(email=email)
             # Log the user in bypassing backend authentication requirements
             # We specify the backend explicitly
             # The standard ModelBackend requires a password cheek, so we mock authenticate via login
@@ -98,13 +118,13 @@ class DemoAutoLoginView(View):
                 return redirect('sales:pos')
             elif user.role.name == 'AUDITOR':
                 return redirect('core:auditor_dashboard')
-            elif user.role.name == 'ACCOUNTANT':
+            elif user.role.name in ['ACCOUNTANT', 'SHOP_CASHIER']:
                 return redirect('accounting:accountant_dashboard')
             
             return redirect('core:dashboard')
             
         except User.DoesNotExist:
-            messages.error(request, "The demo environment is currently being reset or is unavailable. Please try again later. (Run `python manage.py setup_demo` on your server)")
+            messages.error(request, "The demo environment is currently being reset or is unavailable. Please try again later.")
             return redirect('core:demo_hub')
 
 class LoginView(View):
@@ -138,6 +158,9 @@ class LogoutView(View):
     
     def get(self, request):
         logout(request)
+        next_url = request.GET.get('next', None)
+        if next_url:
+            return redirect(next_url)
         messages.info(request, 'You have been logged out.')
         return redirect('core:login')
 
@@ -236,8 +259,8 @@ class DashboardView(LoginRequiredMixin, View):
         if role_name == 'AUDITOR':
             return redirect('core:auditor_dashboard')
         
-        # Redirect ACCOUNTANT to financial dashboard
-        if role_name == 'ACCOUNTANT':
+        # Redirect ACCOUNTANT and SHOP_CASHIER to financial dashboard
+        if role_name in ['ACCOUNTANT', 'SHOP_CASHIER']:
             return redirect('accounting:accountant_dashboard')
         
         # Redirect TENANT_MANAGER to their subscription management dashboard
@@ -250,21 +273,18 @@ class DashboardView(LoginRequiredMixin, View):
         if user.tenant:
             # Only show location/user stats to non-attendants
             if not is_attendant:
-                context['total_locations'] = Location.objects.filter(
-                    tenant=user.tenant
-                ).count()
-                context['total_users'] = User.objects.filter(
-                    tenant=user.tenant
-                ).count()
-                context['total_shops'] = Location.objects.filter(
-                    tenant=user.tenant,
-                    location_type='SHOP'
-                ).count()
-                
-                # Get locations by type
-                context['locations_by_type'] = Location.objects.filter(
-                    tenant=user.tenant
-                ).values('location_type').annotate(count=Count('id'))
+                from django.core.cache import cache
+                stats_cache_key = f'tenant_stats_{user.tenant.id}'
+                stats = cache.get(stats_cache_key)
+                if stats is None:
+                    stats = {
+                        'total_locations': Location.objects.filter(tenant=user.tenant).count(),
+                        'total_users': User.objects.filter(tenant=user.tenant).count(),
+                        'total_shops': Location.objects.filter(tenant=user.tenant, location_type='SHOP').count(),
+                        'locations_by_type': list(Location.objects.filter(tenant=user.tenant).values('location_type').annotate(count=Count('id')))
+                    }
+                    cache.set(stats_cache_key, stats, 3600)
+                context.update(stats)
             
             # Get pending transfer alerts for all non-attendant users
             if not is_attendant:
@@ -314,13 +334,14 @@ class DashboardView(LoginRequiredMixin, View):
             
             # Today's sales calculation for dashboard
             from apps.sales.models import Sale
+            from apps.inventory.models import InventoryLedger
             from django.utils import timezone
             from django.db.models import Sum
             
             today = timezone.now().date()
             sales_filter = {
                 'tenant': user.tenant,
-                'status': 'COMPLETED',
+                'status__in': ['COMPLETED', 'PENDING_DISPATCH'],
                 'created_at__date': today
             }
             
@@ -331,11 +352,145 @@ class DashboardView(LoginRequiredMixin, View):
             elif role_name == 'SHOP_MANAGER' and user.location:
                 sales_filter['shop'] = user.location
             
-            today_sales = Sale.objects.filter(**sales_filter).aggregate(
-                total=Sum('total')
-            )['total'] or 0
+            today_sales_cache_key = f'today_sales_{user.id}_{today}'
+            from django.core.cache import cache
+            today_sales = cache.get(today_sales_cache_key)
+            if today_sales is None:
+                today_sales = Sale.objects.filter(**sales_filter).aggregate(
+                    total=Sum('total')
+                )['total'] or 0
+                cache.set(today_sales_cache_key, today_sales, 300)
             
             context['today_sales'] = today_sales
+
+            # Fund Summary Breakdown (Cash, Momo, E-Cash, Credit) for Today
+            from decimal import Decimal
+            fund_summary_raw = Sale.objects.filter(**sales_filter).values('payment_method').annotate(
+                total=Sum('amount_paid')
+            )
+            fund_summary = {
+                'CASH': Decimal('0.00'),
+                'MOMO': Decimal('0.00'),
+                'ECASH': Decimal('0.00'),
+                'CREDIT': Decimal('0.00'),
+            }
+            for entry in fund_summary_raw:
+                pm = entry.get('payment_method')
+                if pm in fund_summary:
+                    fund_summary[pm] += (entry.get('total') or Decimal('0.00'))
+
+            context['today_cash_sales'] = fund_summary['CASH']
+            context['today_momo_sales'] = fund_summary['MOMO']
+            context['today_ecash_sales'] = fund_summary['ECASH']
+            context['today_credit_sales'] = fund_summary['CREDIT']
+            context['today_fund_summary'] = fund_summary
+
+            # Active shift for cashier/attendant
+            from apps.sales.models import Shift
+            active_shift = None
+            if is_attendant:
+                active_shift = Shift.objects.filter(tenant=user.tenant, attendant=user, status='OPEN').first()
+            elif role_name == 'SHOP_MANAGER' and user.location:
+                active_shift = Shift.objects.filter(tenant=user.tenant, shop=user.location, status='OPEN').first()
+            context['active_shift'] = active_shift
+
+            # Sync conflicts count
+            conflict_filter = {'tenant': user.tenant, 'has_sync_conflict': True}
+            if is_attendant:
+                conflict_filter['attendant'] = user
+            elif role_name == 'SHOP_MANAGER' and user.location:
+                conflict_filter['shop'] = user.location
+            context['pending_sync_conflicts_count'] = Sale.objects.filter(**conflict_filter).count()
+
+            # Calculate items dispatched today
+            items_dispatched_cache_key = f'items_dispatched_{user.id}_{today}'
+            items_dispatched_today = cache.get(items_dispatched_cache_key)
+            if items_dispatched_today is None:
+                dispatch_filter = {
+                    'tenant': user.tenant,
+                    'transaction_type': 'SALE',
+                    'created_at__date': today
+                }
+                if is_attendant:
+                    dispatch_filter['created_by'] = user
+                elif role_name == 'SHOP_MANAGER' and user.location:
+                    dispatch_filter['location'] = user.location
+                    
+                items_dispatched_raw = InventoryLedger.objects.filter(**dispatch_filter).aggregate(
+                    total=Sum('quantity')
+                )['total'] or 0
+                items_dispatched_today = abs(items_dispatched_raw)
+                cache.set(items_dispatched_cache_key, items_dispatched_today, 300)
+                
+            context['items_dispatched_today'] = items_dispatched_today
+
+            # --- Strict Sales Workflow Data for Shop Managers ---
+            if role_name == 'SHOP_MANAGER' and user.tenant.use_strict_sales_workflow and user.location:
+                # Pending Invoices
+                context['pending_invoices'] = Sale.objects.filter(
+                    tenant=user.tenant,
+                    shop=user.location,
+                    status='PENDING',
+                    payment_method='PENDING_INVOICE'
+                ).select_related('customer', 'attendant').order_by('-created_at')[:10]
+                context['pending_invoices_count'] = Sale.objects.filter(
+                    tenant=user.tenant,
+                    shop=user.location,
+                    status='PENDING',
+                    payment_method='PENDING_INVOICE'
+                ).count()
+
+                # Pending Dispatches
+                from django.db.models import Exists, OuterRef
+                from apps.sales.models import RefundRequest
+
+                refund_pending_subquery = Exists(
+                    RefundRequest.objects.filter(sale=OuterRef('pk'), status='PENDING')
+                )
+                halt_pending_subquery = Exists(
+                    RefundRequest.objects.filter(sale=OuterRef('pk'), status='PENDING', is_partial_halt=True)
+                )
+                payout_pending_subquery = Exists(
+                    RefundRequest.objects.filter(sale=OuterRef('pk'), status='APPROVED', payout_status='PENDING')
+                )
+
+                context['pending_dispatches'] = Sale.objects.filter(
+                    tenant=user.tenant,
+                    shop=user.location,
+                    status='PENDING_DISPATCH'
+                ).select_related('customer', 'attendant').annotate(
+                    _has_pending_refund=refund_pending_subquery,
+                    _has_pending_halt=halt_pending_subquery,
+                    _has_approved_pending_payout=payout_pending_subquery
+                ).order_by('-created_at')[:10]
+                context['pending_dispatches_count'] = Sale.objects.filter(
+                    tenant=user.tenant,
+                    shop=user.location,
+                    status='PENDING_DISPATCH'
+                ).count()
+
+                # Recent Dispatches
+                context['recent_dispatches'] = Sale.objects.filter(
+                    tenant=user.tenant,
+                    shop=user.location,
+                    status__in=['COMPLETED', 'PENDING_DISPATCH']
+                ).select_related('customer', 'attendant', 'dispatched_by').annotate(
+                    _has_pending_refund=refund_pending_subquery,
+                    _has_pending_halt=halt_pending_subquery,
+                    _has_approved_pending_payout=payout_pending_subquery
+                ).order_by('-created_at')[:10]
+
+                # Recent Sales (Any status except pending)
+                context['recent_sales'] = Sale.objects.filter(
+                    tenant=user.tenant,
+                    shop=user.location
+                ).exclude(status='PENDING').select_related(
+                    'customer', 'attendant'
+                ).annotate(
+                    _has_pending_refund=refund_pending_subquery,
+                    _has_pending_halt=halt_pending_subquery,
+                    _has_approved_pending_payout=payout_pending_subquery
+                ).order_by('-created_at')[:10]
         
         return render(request, self.template_name, context)
 
@@ -557,7 +712,7 @@ class AuditorDashboardView(LoginRequiredMixin, View):
             return q
         
         # ============ FINANCIAL SUMMARY ============
-        sales_filter = Q(tenant=tenant, status='COMPLETED') & get_date_filter()
+        sales_filter = Q(tenant=tenant, status__in=['COMPLETED', 'PENDING_DISPATCH']) & get_date_filter()
         
         sales_data = Sale.objects.filter(sales_filter).aggregate(
             total_revenue=Sum('total'),
@@ -689,7 +844,7 @@ class AuditorDashboardView(LoginRequiredMixin, View):
         ).order_by('-revenue')
         
         # ============ TOP PRODUCTS ============
-        product_sales_filter = Q(sale__tenant=tenant, sale__status='COMPLETED') & get_date_filter('sale__created_at__date')
+        product_sales_filter = Q(sale__tenant=tenant, sale__status__in=['COMPLETED', 'PENDING_DISPATCH']) & get_date_filter('sale__created_at__date')
         context['top_products'] = SaleItem.objects.filter(
             product_sales_filter
         ).values('product__name').annotate(
@@ -717,18 +872,20 @@ class AuditorDashboardView(LoginRequiredMixin, View):
         
         # ============ LOCATION ACTIVITY SUMMARY ============
         from decimal import Decimal
+        from apps.customers.models import CustomerTransaction
         
-        shops = Location.objects.filter(
+        shops = list(Location.objects.filter(
             tenant=tenant, location_type='SHOP', is_active=True
-        )
+        ))
         
         location_summary = []
-        for shop in shops:
-            shop_sales = Sale.objects.filter(
-                Q(tenant=tenant, shop=shop, status='COMPLETED') & get_date_filter()
-            )
+        if shops:
+            shop_ids = [shop.id for shop in shops]
             
-            sales_agg = shop_sales.aggregate(
+            # 1. Bulk sales aggregation per shop
+            sales_by_shop_qs = Sale.objects.filter(
+                Q(tenant=tenant, shop_id__in=shop_ids, status__in=['COMPLETED', 'PENDING_DISPATCH']) & get_date_filter()
+            ).values('shop_id').annotate(
                 total_revenue=Sum('total'),
                 cash_sales=Sum('total', filter=Q(payment_method='CASH')),
                 ecash_sales=Sum('total', filter=Q(payment_method='ECASH')),
@@ -736,73 +893,117 @@ class AuditorDashboardView(LoginRequiredMixin, View):
                 mixed_paid=Sum('amount_paid', filter=Q(payment_method='MIXED')),
                 sale_count=Count('id'),
             )
+            sales_by_shop_map = {row['shop_id']: row for row in sales_by_shop_qs}
             
-            total_revenue = sales_agg['total_revenue'] or Decimal('0')
-            cash_sales_val = (sales_agg['cash_sales'] or Decimal('0')) + (sales_agg['mixed_paid'] or Decimal('0'))
-            ecash_sales_val = sales_agg['ecash_sales'] or Decimal('0')
-            credit_sales_val = sales_agg['credit_sales'] or Decimal('0')
-            
-            # Deposits from this shop (confirmed)
-            deposits_filter = Q(tenant=tenant, from_location=shop, transfer_type='DEPOSIT', status='CONFIRMED') & get_date_filter()
-            deposits = CashTransfer.objects.filter(deposits_filter).aggregate(
+            # 2. Deposits from shops (confirmed, excluding shop staff recipients)
+            deposits_filter = (
+                Q(tenant=tenant, from_location_id__in=shop_ids, transfer_type='DEPOSIT', status='CONFIRMED') &
+                ~Q(to_user__role__name__in=['SHOP_MANAGER', 'SHOP_ATTENDANT', 'SHOP_CASHIER']) &
+                get_date_filter()
+            )
+            deposits_qs = CashTransfer.objects.filter(deposits_filter).values('from_location_id').annotate(
                 total=Sum('amount')
-            )['total'] or Decimal('0')
+            )
+            deposits_map = {row['from_location_id']: (row['total'] or Decimal('0')) for row in deposits_qs}
             
-            # Floats to this shop
-            floats_filter = Q(tenant=tenant, to_location=shop, transfer_type='FLOAT', status='CONFIRMED') & get_date_filter()
-            floats_received = CashTransfer.objects.filter(floats_filter).aggregate(
+            # 3. Expenditures from shops
+            expenditures_filter = (
+                Q(tenant=tenant, from_location_id__in=shop_ids, transfer_type='EXPENDITURE', status='CONFIRMED') &
+                get_date_filter()
+            )
+            expenditures_qs = CashTransfer.objects.filter(expenditures_filter).values('from_location_id').annotate(
                 total=Sum('amount')
-            )['total'] or Decimal('0')
+            )
+            expenditures_map = {row['from_location_id']: (row['total'] or Decimal('0')) for row in expenditures_qs}
             
-            est_cash = cash_sales_val + floats_received - deposits
+            # 4. Floats received at shops
+            floats_filter = (
+                Q(tenant=tenant, to_location_id__in=shop_ids, transfer_type='FLOAT', status='CONFIRMED') &
+                get_date_filter()
+            )
+            floats_qs = CashTransfer.objects.filter(floats_filter).values('to_location_id').annotate(
+                total=Sum('amount')
+            )
+            floats_map = {row['to_location_id']: (row['total'] or Decimal('0')) for row in floats_qs}
             
-            location_summary.append({
-                'shop_name': shop.name,
-                'total_revenue': total_revenue,
-                'cash_sales': cash_sales_val,
-                'ecash_sales': ecash_sales_val,
-                'credit_sales': credit_sales_val,
-                'deposits': deposits,
-                'floats_received': floats_received,
-                'est_cash_on_hand': est_cash,
-                'sale_count': sales_agg['sale_count'] or 0,
-            })
+            # 5. Customer Cash Payments performed by staff assigned to shops
+            customer_payments_filter = (
+                Q(tenant=tenant, performed_by__location_id__in=shop_ids, transaction_type='CREDIT', description__icontains='(CASH)') &
+                ~Q(description__icontains='ECASH') & ~Q(description__icontains='MOMO') &
+                get_date_filter('created_at__date')
+            )
+            customer_payments_qs = CustomerTransaction.objects.filter(customer_payments_filter).values(
+                'performed_by__location_id'
+            ).annotate(
+                total=Sum('amount')
+            )
+            customer_payments_map = {row['performed_by__location_id']: (row['total'] or Decimal('0')) for row in customer_payments_qs}
+            
+            for shop in shops:
+                sales_agg = sales_by_shop_map.get(shop.id, {})
+                total_revenue = sales_agg.get('total_revenue') or Decimal('0')
+                cash_sales_val = (sales_agg.get('cash_sales') or Decimal('0')) + (sales_agg.get('mixed_paid') or Decimal('0'))
+                ecash_sales_val = sales_agg.get('ecash_sales') or Decimal('0')
+                credit_sales_val = sales_agg.get('credit_sales') or Decimal('0')
+                deposits = deposits_map.get(shop.id, Decimal('0'))
+                expenditures = expenditures_map.get(shop.id, Decimal('0'))
+                floats_received = floats_map.get(shop.id, Decimal('0'))
+                customer_payments = customer_payments_map.get(shop.id, Decimal('0'))
+                
+                est_cash = cash_sales_val + customer_payments + floats_received - deposits - expenditures
+                
+                location_summary.append({
+                    'shop_name': shop.name,
+                    'total_revenue': total_revenue,
+                    'cash_sales': cash_sales_val,
+                    'ecash_sales': ecash_sales_val,
+                    'credit_sales': credit_sales_val,
+                    'deposits': deposits,
+                    'floats_received': floats_received,
+                    'est_cash_on_hand': est_cash,
+                    'sale_count': sales_agg.get('sale_count') or 0,
+                })
         
         context['location_summary'] = location_summary
         
         # ============ USER ACTIVITY SUMMARY ============
-        shop_users = User.objects.filter(
+        shop_users = list(User.objects.filter(
             tenant=tenant,
             role__name__in=['SHOP_MANAGER', 'SHOP_ATTENDANT'],
             is_active=True
-        ).select_related('role', 'location')
+        ).select_related('role', 'location'))
         
         sales_by_user = []
-        for u in shop_users:
-            user_sales = Sale.objects.filter(
-                Q(tenant=tenant, attendant=u, status='COMPLETED') & get_date_filter()
-            )
-            
-            user_agg = user_sales.aggregate(
+        if shop_users:
+            user_ids = [u.id for u in shop_users]
+            user_sales_qs = Sale.objects.filter(
+                Q(tenant=tenant, attendant_id__in=user_ids, status__in=['COMPLETED', 'PENDING_DISPATCH']) & get_date_filter()
+            ).values('attendant_id').annotate(
                 total_revenue=Sum('total'),
                 cash_sales=Sum('total', filter=Q(payment_method='CASH')),
                 ecash_sales=Sum('total', filter=Q(payment_method='ECASH')),
                 credit_sales=Sum('total', filter=Q(payment_method='CREDIT')),
                 sale_count=Count('id'),
             )
+            user_sales_map = {row['attendant_id']: row for row in user_sales_qs}
             
-            total_rev = user_agg['total_revenue'] or Decimal('0')
-            if total_rev > 0 or user_agg['sale_count'] > 0:
-                sales_by_user.append({
-                    'user_name': u.get_full_name() or u.email,
-                    'location': u.location.name if u.location else '-',
-                    'role': u.role.get_name_display() if u.role else '-',
-                    'total_revenue': total_rev,
-                    'cash_sales': user_agg['cash_sales'] or Decimal('0'),
-                    'ecash_sales': user_agg['ecash_sales'] or Decimal('0'),
-                    'credit_sales': user_agg['credit_sales'] or Decimal('0'),
-                    'sale_count': user_agg['sale_count'] or 0,
-                })
+            for u in shop_users:
+                user_agg = user_sales_map.get(u.id)
+                if not user_agg:
+                    continue
+                total_rev = user_agg['total_revenue'] or Decimal('0')
+                sale_count = user_agg['sale_count'] or 0
+                if total_rev > 0 or sale_count > 0:
+                    sales_by_user.append({
+                        'user_name': u.get_full_name() or u.email,
+                        'location': u.location.name if u.location else '-',
+                        'role': u.role.get_name_display() if u.role else '-',
+                        'total_revenue': total_rev,
+                        'cash_sales': user_agg['cash_sales'] or Decimal('0'),
+                        'ecash_sales': user_agg['ecash_sales'] or Decimal('0'),
+                        'credit_sales': user_agg['credit_sales'] or Decimal('0'),
+                        'sale_count': sale_count,
+                    })
         
         context['sales_by_user'] = sales_by_user
         
@@ -816,6 +1017,8 @@ class SettingsView(LoginRequiredMixin, View):
     template_name = 'core/settings.html'
 
     def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return super().dispatch(request, *args, **kwargs)
         if not request.user.role or request.user.role.name != 'ADMIN':
             messages.error(request, 'Only administrators can access settings.')
             return redirect('core:dashboard')
@@ -899,6 +1102,8 @@ class AdminPasswordResetView(LoginRequiredMixin, View):
     template_name = 'core/admin_password_reset.html'
     
     def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return super().dispatch(request, *args, **kwargs)
         # Only allow ADMIN role
         if not request.user.role or request.user.role.name != 'ADMIN':
             messages.error(request, 'Only administrators can reset passwords.')
@@ -928,6 +1133,34 @@ class AdminPasswordResetView(LoginRequiredMixin, View):
         
         return render(request, self.template_name, {'form': form, 'target_user': user})
 
+
+class UserProfileView(LoginRequiredMixin, View):
+    """View for users to see their profile and change their password."""
+    template_name = 'core/profile.html'
+    
+    def get(self, request):
+        from django.contrib.auth.forms import PasswordChangeForm
+        form = PasswordChangeForm(request.user)
+        return render(request, self.template_name, {
+            'form': form,
+        })
+        
+    def post(self, request):
+        from django.contrib.auth.forms import PasswordChangeForm
+        from django.contrib.auth import update_session_auth_hash
+        
+        form = PasswordChangeForm(request.user, request.POST)
+        if form.is_valid():
+            user = form.save()
+            update_session_auth_hash(request, user)  # Important, to update the session with the new password
+            messages.success(request, 'Your password was successfully updated!')
+            return redirect('core:profile')
+        else:
+            messages.error(request, 'Please correct the error below.')
+            
+        return render(request, self.template_name, {
+            'form': form,
+        })
 
 class ForcedPasswordChangeView(LoginRequiredMixin, View):
     """View for users to change password on first login after admin reset."""
@@ -1072,7 +1305,7 @@ class LocationSummaryModalView(LoginRequiredMixin, View):
             monthly_sales = Sale.objects.filter(
                 tenant=request.user.tenant,
                 shop=location,
-                status='COMPLETED',
+                status__in=['COMPLETED', 'PENDING_DISPATCH'],
                 created_at__year=current_year,
                 created_at__month=current_month
             )
@@ -1084,7 +1317,7 @@ class LocationSummaryModalView(LoginRequiredMixin, View):
             context['top_products'] = SaleItem.objects.filter(
                 sale__tenant=request.user.tenant,
                 sale__shop=location,
-                sale__status='COMPLETED',
+                sale__status__in=['COMPLETED', 'PENDING_DISPATCH'],
                 sale__created_at__year=current_year,
                 sale__created_at__month=current_month
             ).values('product__name').annotate(
@@ -1094,7 +1327,7 @@ class LocationSummaryModalView(LoginRequiredMixin, View):
 
             # --- Financial Balances (All Time) ---
             # 1. Cash on Hand
-            all_time_sales = Sale.objects.filter(tenant=request.user.tenant, shop=location, status='COMPLETED')
+            all_time_sales = Sale.objects.filter(tenant=request.user.tenant, shop=location, status__in=['COMPLETED', 'PENDING_DISPATCH'])
             all_sales_agg = all_time_sales.aggregate(
                 cash_sales=Sum('total', filter=Q(payment_method='CASH')),
                 mixed_paid=Sum('amount_paid', filter=Q(payment_method='MIXED')),
@@ -1111,29 +1344,38 @@ class LocationSummaryModalView(LoginRequiredMixin, View):
 
             deposits = CashTransfer.objects.filter(
                 tenant=request.user.tenant, from_location=location, transfer_type='DEPOSIT', status='CONFIRMED'
+            ).exclude(
+                to_user__role__name__in=['SHOP_MANAGER', 'SHOP_ATTENDANT', 'SHOP_CASHIER']
+            ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
+
+            expenditures = CashTransfer.objects.filter(
+                tenant=request.user.tenant, from_location=location, transfer_type='EXPENDITURE', status='CONFIRMED'
             ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
             
             floats_received = CashTransfer.objects.filter(
                 tenant=request.user.tenant, to_location=location, transfer_type='FLOAT', status='CONFIRMED'
             ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
             
-            context['cash_on_hand'] = cash_sales_val + customer_payments + floats_received - deposits
+            context['cash_on_hand'] = cash_sales_val + customer_payments + floats_received - deposits - expenditures
 
             # 2. E-Cash Balance
-            ecash_sales = all_time_sales.filter(payment_method='ECASH', is_accountant_confirmed=False).aggregate(total=Sum('amount_paid'))['total'] or Decimal('0')
+            ecash_sales = all_time_sales.filter(payment_method='ECASH').aggregate(total=Sum('amount_paid'))['total'] or Decimal('0')
             ecash_ct = CustomerTransaction.objects.filter(
-                tenant=request.user.tenant, transaction_type='CREDIT', description__icontains='ECASH', performed_by__location=location, is_accountant_confirmed=False
+                tenant=request.user.tenant, transaction_type='CREDIT', description__icontains='ECASH', performed_by__location=location
             ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
-            context['ecash_balance'] = ecash_sales + ecash_ct
+            from apps.accounting.models import DigitalFundWithdrawal
+            withdrawn_ecash = DigitalFundWithdrawal.objects.filter(tenant=request.user.tenant, shop=location, fund_source='ECASH').aggregate(total=Sum('amount'))['total'] or Decimal('0')
+            context['ecash_balance'] = ecash_sales + ecash_ct - withdrawn_ecash
 
             # 3. Local Momo Balance
             context['momo_balance'] = Decimal('0')
             if hasattr(request.user.tenant, 'allow_momo_payments') and request.user.tenant.allow_momo_payments:
-                momo_sales = all_time_sales.filter(payment_method='MOMO', is_accountant_confirmed=False).aggregate(total=Sum('amount_paid'))['total'] or Decimal('0')
+                momo_sales = all_time_sales.filter(payment_method='MOMO').aggregate(total=Sum('amount_paid'))['total'] or Decimal('0')
                 momo_ct = CustomerTransaction.objects.filter(
-                    tenant=request.user.tenant, transaction_type='CREDIT', description__icontains='MOMO', performed_by__location=location, is_accountant_confirmed=False
+                    tenant=request.user.tenant, transaction_type='CREDIT', description__icontains='MOMO', performed_by__location=location
                 ).aggregate(total=Sum('amount'))['total'] or Decimal('0')
-                context['momo_balance'] = momo_sales + momo_ct
+                withdrawn_momo = DigitalFundWithdrawal.objects.filter(tenant=request.user.tenant, shop=location, fund_source='MOMO').aggregate(total=Sum('amount'))['total'] or Decimal('0')
+                context['momo_balance'] = momo_sales + momo_ct - withdrawn_momo
 
             # 4. Credit (Debt owed by customers to this shop)
             from apps.customers.models import Customer
@@ -1142,10 +1384,22 @@ class LocationSummaryModalView(LoginRequiredMixin, View):
             ).aggregate(total=Sum('current_balance'))['total'] or Decimal('0')
 
             # --- Low Stock Items Count ---
-            products = Product.objects.filter(tenant=request.user.tenant, is_active=True, reorder_level__gt=0)
+            from apps.inventory.models import InventoryLedger
+            from django.db.models import Sum
+            from decimal import Decimal
+            
+            stock_data = InventoryLedger.objects.filter(
+                tenant=request.user.tenant,
+                location=location
+            ).values('product_id').annotate(
+                total_qty=Sum('quantity')
+            )
+            stock_map = {item['product_id']: item['total_qty'] or Decimal('0') for item in stock_data}
+            
+            products = Product.objects.filter(tenant=request.user.tenant, is_active=True, reorder_level__gt=0).only('id', 'reorder_level')
             low_stock_count = 0
             for product in products:
-                if product.get_stock_at_location(location) <= product.reorder_level:
+                if stock_map.get(product.id, Decimal('0')) <= product.reorder_level:
                     low_stock_count += 1
             context['low_stock_count'] = low_stock_count
 
@@ -1172,7 +1426,7 @@ class UserSummaryModalView(LoginRequiredMixin, View):
         monthly_sales = Sale.objects.filter(
             tenant=request.user.tenant,
             attendant=user_obj,
-            status='COMPLETED',
+            status__in=['COMPLETED', 'PENDING_DISPATCH'],
             created_at__year=current_year,
             created_at__month=current_month
         ).aggregate(total=Sum('total'))['total'] or Decimal('0')
@@ -1190,3 +1444,101 @@ class UserSummaryModalView(LoginRequiredMixin, View):
         context['monthly_shift_hours'] = round(total_seconds / 3600, 1)
 
         return render(request, self.template_name, context)
+
+class TenantEmailListView(LoginRequiredMixin, View):
+    """View sent and scheduled emails for a tenant."""
+    template_name = 'core/tenant_email_list.html'
+    
+    def get(self, request):
+        if not request.user.role or request.user.role.name != 'ADMIN':
+            messages.error(request, 'Only tenant admins can access this page.')
+            return redirect('core:dashboard')
+            
+        from apps.core.models import ScheduledEmail
+        emails = ScheduledEmail.objects.filter(
+            tenant=request.user.tenant, 
+            created_by=request.user
+        ).order_by('-created_at')
+        
+        return render(request, self.template_name, {'emails': emails})
+
+class TenantEmailComposeView(LoginRequiredMixin, View):
+    """Compose and schedule an email within a tenant."""
+    template_name = 'core/tenant_email_compose.html'
+    
+    def get(self, request):
+        if not request.user.role or request.user.role.name != 'ADMIN':
+            messages.error(request, 'Only tenant admins can compose emails.')
+            return redirect('core:dashboard')
+        return render(request, self.template_name)
+        
+    def post(self, request):
+        if not request.user.role or request.user.role.name != 'ADMIN':
+            messages.error(request, 'Only tenant admins can compose emails.')
+            return redirect('core:dashboard')
+            
+        from apps.core.models import ScheduledEmail
+        
+        subject = request.POST.get('subject')
+        body = request.POST.get('body')
+        target_audience = request.POST.get('target_audience', 'ALL')
+        scheduled_date = request.POST.get('scheduled_date')
+        scheduled_time = request.POST.get('scheduled_time')
+        
+        if not subject or not body or not scheduled_date or not scheduled_time:
+            messages.error(request, "Subject, body, and schedule time are required.")
+            return redirect('core:email_compose')
+            
+        from datetime import datetime
+        try:
+            naive_dt = datetime.strptime(f"{scheduled_date} {scheduled_time}", "%Y-%m-%d %H:%M")
+            scheduled_dt = timezone.make_aware(naive_dt)
+        except ValueError:
+            messages.error(request, "Invalid date or time format.")
+            return redirect('core:email_compose')
+            
+        ScheduledEmail.objects.create(
+            tenant=request.user.tenant,
+            subject=subject,
+            body=body,
+            created_by=request.user,
+            target_audience=target_audience,
+            scheduled_time=scheduled_dt,
+            status='PENDING'
+        )
+        
+        messages.success(request, "Email scheduled successfully.")
+        return redirect('core:email_list')
+
+class FeatureFeedbackView(View):
+    """
+    Public view for tracking feedback on feature introduction emails.
+    Called when a user clicks 'Helpful' or 'Not Helpful' in the email.
+    """
+    def get(self, request):
+        from apps.core.models import FeatureMessage, FeatureIntroHistory, Tenant
+        
+        tenant_id = request.GET.get('tenant_id')
+        msg_id = request.GET.get('msg_id')
+        helpful_str = request.GET.get('helpful')
+        
+        if tenant_id and msg_id and helpful_str is not None:
+            helpful = helpful_str == '1'
+            try:
+                # Find the history record
+                history = FeatureIntroHistory.objects.get(
+                    tenant_id=tenant_id,
+                    feature_message_id=msg_id
+                )
+                
+                # Update feedback
+                history.feedback_helpful = helpful
+                history.feedback_at = timezone.now()
+                history.save(update_fields=['feedback_helpful', 'feedback_at'])
+                
+            except FeatureIntroHistory.DoesNotExist:
+                pass
+                
+        # Always return a thank you page regardless of success/failure 
+        # (prevents enumeration and provides a smooth UX)
+        return render(request, 'emails/feedback_thank_you.html', {'helpful': helpful_str == '1'})

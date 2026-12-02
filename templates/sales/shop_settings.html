@@ -3,34 +3,138 @@
 {% block title %}Shop Settings - {{ current_tenant.name }}{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
     <div>
-        <h2 class="mb-1"><i class="bi bi-shop me-2"></i>Shop Settings</h2>
-        <p class="text-muted mb-0">Configure receipt printing and layout for this shop.</p>
+        <h2 class="mb-1">
+            <i class="bi bi-shop me-2 text-primary"></i>Shop Settings
+            {% if current_shop %}
+            <span class="text-secondary fs-4 ms-1">&mdash; {{ current_shop.name }}</span>
+            {% endif %}
+        </h2>
+        <p class="text-muted mb-0">Configure receipt printing, POS stock display, and payment options for this shop location.</p>
     </div>
+    {% if can_switch_shops %}
+    <div class="d-flex align-items-center gap-2 bg-white p-2 rounded shadow-sm border">
+        <label for="shopSelector" class="small fw-semibold text-muted mb-0 text-nowrap"><i class="bi bi-geo-alt me-1 text-primary"></i>Configuring Shop:</label>
+        <select id="shopSelector" class="form-select form-select-sm" style="min-width: 190px;" onchange="window.location.href='{% url 'sales:shop_settings' %}?shop=' + this.value">
+            {% for s in available_shops %}
+            <option value="{{ s.pk }}" {% if s.pk == current_shop.pk %}selected{% endif %}>{{ s.name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    {% endif %}
 </div>
 
 <div class="row">
     <div class="col-lg-8 mx-auto">
         <div class="card shadow-sm">
-            <div class="card-header bg-primary text-white">
-                <h5 class="mb-0"><i class="bi bi-printer me-2"></i>Printing Settings</h5>
+            <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
+                <h5 class="mb-0"><i class="bi bi-printer me-2"></i>Printing &amp; POS Display Settings</h5>
+                {% if current_shop %}
+                <span class="badge bg-white text-primary fw-semibold"><i class="bi bi-geo-alt me-1"></i>{{ current_shop.name }}</span>
+                {% endif %}
             </div>
             <div class="card-body">
-                <form method="post">
+                <form method="post" action="{% url 'sales:shop_settings' %}?shop={{ current_shop.pk }}">
                     {% csrf_token %}
+                    <input type="hidden" name="shop" value="{{ current_shop.pk }}">
                     
                     <div class="mb-4">
                         <label class="form-label fw-bold">Receipt Printer Type</label>
                         {{ form.receipt_printer_type }}
-                        <div class="form-text">Select the type of printer connected to this shop's terminal.</div>
+                        <div class="form-text">Select the type of printer connected to this shop's terminal (Thermal 80mm/58mm, A4, or A5).</div>
+                    </div>
+
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-5">
+                            <label class="form-label fw-bold" for="{{ form.receipt_font_family.id_for_label }}">
+                                <i class="bi bi-fonts me-1"></i>Receipt Font Family
+                            </label>
+                            {{ form.receipt_font_family }}
+                            <div class="form-text small">Select font style. Modern Sans-Serif or Consolas give the sharpest output on thermal & standard printers.</div>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold" for="{{ form.receipt_font_weight.id_for_label }}">
+                                <i class="bi bi-type-bold me-1"></i>Print Darkness / Weight
+                            </label>
+                            {{ form.receipt_font_weight }}
+                            <div class="form-text small">Use <strong>Medium / Semi-Bold</strong> for thermal printers so items & subtotals don't print thin/faded. Use <strong>Normal</strong> for A4/A5 laser/inkjet.</div>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-bold" for="{{ form.receipt_font_size.id_for_label }}">
+                                <i class="bi bi-arrows-angle-expand me-1"></i>Font Size Scale
+                            </label>
+                            {{ form.receipt_font_size }}
+                            <div class="form-text small">Scale text size.</div>
+                        </div>
+                    </div>
+
+                    <!-- Live Typography Preview -->
+                    <div class="mb-4">
+                        <label class="form-label fw-bold text-secondary">
+                            <i class="bi bi-eye me-1"></i>Live Receipt Font Preview
+                        </label>
+                        <div id="receiptPreviewBox" class="p-3 border rounded bg-light" style="max-width: 320px; margin: 0 auto; background-color: #fff !important; border: 1px dashed #aaa !important;">
+                            <div id="previewHeader" class="text-center pb-2 mb-2" style="border-bottom: 1px dashed #000;">
+                                <div style="font-size: 15px; font-weight: bold;">SAMPLE STORE</div>
+                                <div style="font-size: 11px;">123 Commercial St.</div>
+                            </div>
+                            <div id="previewInfo" class="d-flex justify-content-between pb-1" style="font-size: 11px;">
+                                <span>17/09/2026 10:30</span>
+                                <strong>#S-10492</strong>
+                            </div>
+                            <div id="previewItems" class="py-2" style="border-top: 1px dashed #000; border-bottom: 1px dashed #000; font-size: 11px;">
+                                <div class="d-flex justify-content-between fw-bold mb-1 pb-1" style="border-bottom: 1px solid #000;">
+                                    <span>Item</span>
+                                    <span>Total</span>
+                                </div>
+                                <div class="d-flex justify-content-between py-1">
+                                    <span>2x Basmati Rice 5kg</span>
+                                    <span>$45.00</span>
+                                </div>
+                                <div class="d-flex justify-content-between py-1">
+                                    <span>1x Sunflower Oil 1L</span>
+                                    <span>$12.50</span>
+                                </div>
+                            </div>
+                            <div id="previewTotals" class="pt-2" style="font-size: 12px;">
+                                <div class="d-flex justify-content-between py-1" style="font-size: 11px;">
+                                    <span>Subtotal:</span>
+                                    <span>$57.50</span>
+                                </div>
+                                <div class="d-flex justify-content-between py-1" style="font-size: 11px;">
+                                    <span>Discount:</span>
+                                    <span>-$2.50</span>
+                                </div>
+                                <div class="d-flex justify-content-between pt-1 fw-bold" style="border-top: 1px solid #000; font-size: 13px;">
+                                    <span>TOTAL:</span>
+                                    <span>$55.00</span>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                     
+                    <div class="mb-4 form-check form-switch">
+                        {{ form.auto_print_receipts }}
+                        <label class="form-check-label ms-2 fw-bold" for="{{ form.auto_print_receipts.id_for_label }}">
+                            Auto-Print Receipts
+                        </label>
+                        <div class="form-text">Automatically open the receipt for printing after completing a sale.</div>
+                    </div>
+
                     <div class="mb-4 form-check form-switch">
                         {{ form.show_logo_on_receipt }}
                         <label class="form-check-label ms-2 fw-bold" for="{{ form.show_logo_on_receipt.id_for_label }}">
                             Show Logo on Receipt
                         </label>
+                    </div>
+
+                    <div class="mb-4 form-check form-switch">
+                        {{ form.show_customer_info_on_receipt }}
+                        <label class="form-check-label ms-2 fw-bold" for="{{ form.show_customer_info_on_receipt.id_for_label }}">
+                            Include Customer Name & Phone Number on Receipts
+                        </label>
+                        <div class="form-text">When enabled, customer name and phone number will be printed on receipts.</div>
                     </div>
 
                     <div class="mb-4">
@@ -46,8 +150,27 @@
                     </div>
 
                     <hr>
-                    <h5 class="mb-3"><i class="bi bi-wallet2 me-2"></i>Payment Settings</h5>
+                    <h5 class="mb-3"><i class="bi bi-display me-2"></i>Point of Sale Display</h5>
+                    
                     <div class="mb-4 form-check form-switch">
+                        {{ form.hide_zero_stock_in_pos }}
+                        <label class="form-check-label ms-2 fw-bold" for="{{ form.hide_zero_stock_in_pos.id_for_label }}">
+                            Hide Zero-Stock Products in POS
+                        </label>
+                        <div class="form-text">If enabled, products with zero stock will not appear in the Point of Sale interface.</div>
+                    </div>
+
+                    <div class="mb-4 form-check form-switch ps-4 border-start border-3 border-primary-subtle ms-2">
+                        {{ form.show_items_with_physical_stock_in_pos }}
+                        <label class="form-check-label ms-2 fw-bold" for="{{ form.show_items_with_physical_stock_in_pos.id_for_label }}">
+                            Show Items If Physical Stock Exists (Ignore Undispatched Quantity)
+                        </label>
+                        <div class="form-text">In strict sales workflow, show products as long as there is physical stock in inventory, irrespective of quantities awaiting dispatch.</div>
+                    </div>
+
+                    <hr>
+                    <h5 class="mb-3"><i class="bi bi-wallet2 me-2"></i>Payment Settings</h5>
+                    <div class="mb-3 form-check form-switch">
                         {{ form.enable_momo_payment }}
                         <label class="form-check-label ms-2 fw-bold" for="{{ form.enable_momo_payment.id_for_label }}">
                             Enable Mobile Money (Momo)
@@ -55,8 +178,29 @@
                         <div class="form-text">Allow attendants to accept Mobile Money payments at this shop.</div>
                     </div>
 
-                    <div class="text-end mt-4 pt-3 border-top">
-                        <button type="submit" class="btn btn-primary px-4">
+                    <div class="mb-4 form-check form-switch">
+                        {{ form.disallow_manual_momo_amount }}
+                        <label class="form-check-label ms-2 fw-bold" for="{{ form.disallow_manual_momo_amount.id_for_label }}">
+                            Disallow Manual Momo Amount (Exact Amount Only)
+                        </label>
+                        <div class="form-text">If enabled, attendants cannot enter custom or excess amount figures for Local Momo in POS; the exact invoice total is locked to prevent change errors.</div>
+                    </div>
+
+                    {% if can_switch_shops %}
+                    <div class="mb-4 form-check form-switch bg-light p-3 rounded border">
+                        <input class="form-check-input ms-0 me-2" type="checkbox" name="apply_to_all_shops" value="1" id="id_apply_to_all_shops">
+                        <label class="form-check-label fw-bold text-dark user-select-none" for="id_apply_to_all_shops" style="cursor: pointer;">
+                            <i class="bi bi-broadcast me-1 text-primary"></i>Apply these settings to ALL shops in {{ current_tenant.name }}
+                        </label>
+                        <div class="form-text small ms-4">Syncs POS physical stock display, receipt printing, and layout preferences across all active shops in this company.</div>
+                    </div>
+                    {% endif %}
+
+                    <div class="d-flex justify-content-between align-items-center mt-4 pt-3 border-top">
+                        <span class="small text-muted">
+                            <i class="bi bi-info-circle me-1"></i>Saving updates for <strong>{{ current_shop.name }}</strong>
+                        </span>
+                        <button type="submit" class="btn btn-primary px-4 fw-semibold">
                             <i class="bi bi-save me-2"></i>Save Settings
                         </button>
                     </div>
@@ -65,4 +209,51 @@
         </div>
     </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const fontSelect = document.getElementById('id_receipt_font_family');
+    const weightSelect = document.getElementById('id_receipt_font_weight');
+    const sizeSelect = document.getElementById('id_receipt_font_size');
+    const previewBox = document.getElementById('receiptPreviewBox');
+
+    const fontMap = {
+        'CONSOLAS': "Consolas, 'Courier New', Courier, monospace",
+        'SANSSERIF': "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
+        'LUCIDA': "'Lucida Console', 'Lucida Sans Typewriter', Monaco, monospace",
+        'ROBOTO_MONO': "'Roboto Mono', Consolas, 'Courier New', monospace",
+        'COURIER': "'Courier New', Courier, monospace",
+        'MONOSPACE': "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
+    };
+
+    const weightMap = {
+        'NORMAL': '400',
+        'MEDIUM': '600',
+        'BOLD': '700'
+    };
+
+    const sizeMap = {
+        'COMPACT': '0.92em',
+        'NORMAL': '1em',
+        'LARGE': '1.1em'
+    };
+
+    function updatePreview() {
+        if (!previewBox) return;
+        const fontKey = fontSelect ? fontSelect.value : 'CONSOLAS';
+        const weightKey = weightSelect ? weightSelect.value : 'NORMAL';
+        const sizeKey = sizeSelect ? sizeSelect.value : 'NORMAL';
+
+        previewBox.style.fontFamily = fontMap[fontKey] || fontMap['CONSOLAS'];
+        previewBox.style.fontWeight = weightMap[weightKey] || '400';
+        previewBox.style.fontSize = sizeMap[sizeKey] || '1em';
+    }
+
+    if (fontSelect) fontSelect.addEventListener('change', updatePreview);
+    if (weightSelect) weightSelect.addEventListener('change', updatePreview);
+    if (sizeSelect) sizeSelect.addEventListener('change', updatePreview);
+
+    updatePreview();
+});
+</script>
 {% endblock %}

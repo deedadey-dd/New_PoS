@@ -6,6 +6,17 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>POS - {{ shop.name }}</title>
+    <script>
+        // Apply the saved theme before the page paints to avoid a flash of the wrong theme.
+        (function () {
+            try {
+                var saved = localStorage.getItem('pos-theme');
+                if (saved === 'light' || saved === 'dark') {
+                    document.documentElement.setAttribute('data-bs-theme', saved);
+                }
+            } catch (e) { /* localStorage unavailable - keep the default dark theme */ }
+        })();
+    </script>
     <link rel="icon" type="image/png" href="{% static 'images/cart_icon.png' %}">
     <link rel="manifest" href="{% static 'manifest.json' %}">
     <meta name="theme-color" content="#4f46e5">
@@ -17,16 +28,80 @@
     <!-- Paystack Inline JS for E-Cash payments -->
     <script src="https://js.paystack.co/v1/inline.js"></script>
     <style>
-        :root {
+        /* ── Theme palette ─────────────────────────────────────────
+           Dark is the default; the light palette is applied when the
+           <html> element carries data-bs-theme="light" (toggled from
+           the header button and remembered in localStorage).        */
+        :root,
+        [data-bs-theme="dark"] {
             --pos-primary: #4f46e5;
             --pos-success: #10b981;
             --pos-warning: #f59e0b;
             --pos-danger: #ef4444;
+            --pos-accent: #a78bfa;
+            --pos-accent-strong: #7c3aed;
+            --pos-success-strong: #10b981;
+            --pos-warning-strong: #f59e0b;
+            --pos-credit: #e11d48;
+
+            --pos-bg: #1e1e2e;
+            --pos-bg-products: #262638;
+            --pos-bg-cart: #1a1a2e;
+            --pos-bg-elevated: #333333;
+            --pos-bg-elevated-hover: #3a3a4e;
+            --pos-bg-soft: #262638;
+            --pos-bg-subtle: #2a2a35;
+            --pos-bg-dialog: #262638;
+            --pos-qty-btn-bg: #444444;
+            --pos-border: #333333;
+            --pos-border-strong: #444444;
+            --pos-text: #ffffff;
+            --pos-text-muted: #aaaaaa;
+            --pos-text-subtle: #888888;
+            --pos-text-faint: #666666;
+            --pos-image-placeholder: #555555;
+            --pos-drag-handle: #555555;
+            --pos-overlay: rgba(0, 0, 0, 0.8);
+            --pos-shadow: rgba(0, 0, 0, 0.3);
+            --pos-dialog-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+            --pos-card-border: rgba(255, 255, 255, 0.08);
+            --pos-card-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+        }
+
+        [data-bs-theme="light"] {
+            --pos-accent: #7c3aed;
+            --pos-accent-strong: #6d28d9;
+            --pos-success-strong: #047857;
+            --pos-warning-strong: #b45309;
+            --pos-credit: #be123c;
+
+            --pos-bg: #f4f5fb;
+            --pos-bg-products: #f8f9fd;
+            --pos-bg-cart: #ffffff;
+            --pos-bg-elevated: #ffffff;
+            --pos-bg-elevated-hover: #eef2ff;
+            --pos-bg-soft: #f1f3fa;
+            --pos-bg-subtle: #eef1f7;
+            --pos-bg-dialog: #ffffff;
+            --pos-qty-btn-bg: #e8ebf3;
+            --pos-border: #e2e5ef;
+            --pos-border-strong: #cfd4e2;
+            --pos-text: #1f2430;
+            --pos-text-muted: #5f6675;
+            --pos-text-subtle: #7a8194;
+            --pos-text-faint: #9aa1b1;
+            --pos-image-placeholder: #9aa1b1;
+            --pos-drag-handle: #c3c8d4;
+            --pos-overlay: rgba(15, 23, 42, 0.45);
+            --pos-shadow: rgba(15, 23, 42, 0.12);
+            --pos-dialog-shadow: 0 20px 60px rgba(15, 23, 42, 0.25);
+            --pos-card-border: rgba(0, 0, 0, 0.09);
+            --pos-card-shadow: 0 3px 10px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.04);
         }
 
         body {
-            background: #1e1e2e;
-            color: #fff;
+            background: var(--pos-bg);
+            color: var(--pos-text);
             height: 100vh;
             overflow: hidden;
             display: flex;
@@ -55,15 +130,15 @@
             flex: 1;
             padding: 1rem;
             overflow-y: auto;
-            background: #262638;
+            background: var(--pos-bg-products);
         }
 
         .cart-section {
             width: 380px;
-            background: #1a1a2e;
+            background: var(--pos-bg-cart);
             display: flex;
             flex-direction: column;
-            border-left: 1px solid #333;
+            border-left: 1px solid var(--pos-border);
             height: 100%;
             overflow: hidden;
         }
@@ -73,20 +148,20 @@
         }
 
         .search-box input.form-control {
-            background: #333 !important;
-            border: 1px solid #444;
-            color: #fff !important;
+            background: var(--pos-bg-elevated) !important;
+            border: 1px solid var(--pos-border-strong);
+            color: var(--pos-text) !important;
             padding: 0.75rem 1rem 0.75rem 2.5rem;
             border-radius: 8px;
             font-size: 1rem;
         }
 
         .search-box input.form-control::placeholder {
-            color: #aaa;
+            color: var(--pos-text-muted);
         }
 
         .search-box input:focus {
-            background: #3a3a4e;
+            background: var(--pos-bg-elevated-hover);
             border-color: var(--pos-primary);
             outline: none;
             box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.3);
@@ -97,7 +172,7 @@
             left: 0.75rem;
             top: 50%;
             transform: translateY(-50%);
-            color: #888;
+            color: var(--pos-text-subtle);
             z-index: 1;
         }
 
@@ -107,14 +182,15 @@
             top: 100%;
             left: 0;
             right: 0;
-            background: #333;
-            border: 1px solid #444;
+            background: var(--pos-bg-elevated);
+            border: 1px solid var(--pos-border-strong);
             border-top: none;
             border-radius: 0 0 8px 8px;
             max-height: 300px;
             overflow-y: auto;
             z-index: 1000;
             display: none;
+            box-shadow: 0 8px 24px var(--pos-shadow);
         }
 
         .search-suggestions.show {
@@ -127,7 +203,7 @@
             align-items: center;
             padding: 0.75rem 1rem;
             cursor: pointer;
-            border-bottom: 1px solid #444;
+            border-bottom: 1px solid var(--pos-border-strong);
             transition: background 0.15s;
         }
 
@@ -146,7 +222,7 @@
 
         .suggestion-sku {
             font-size: 0.8rem;
-            color: #aaa;
+            color: var(--pos-text-muted);
             margin-left: 0.5rem;
         }
 
@@ -156,7 +232,7 @@
         }
 
         .suggestion-price {
-            color: var(--pos-success);
+            color: var(--pos-success-strong);
             font-weight: 600;
         }
 
@@ -168,7 +244,7 @@
         .suggestion-empty {
             padding: 1rem;
             text-align: center;
-            color: #888;
+            color: var(--pos-text-subtle);
         }
 
         .category-tabs {
@@ -182,9 +258,9 @@
         .category-tab {
             padding: 0.5rem 1rem;
             border-radius: 20px;
-            background: #333;
-            border: none;
-            color: #ccc;
+            background: var(--pos-bg-elevated);
+            border: 1px solid var(--pos-border);
+            color: var(--pos-text-muted);
             cursor: pointer;
             white-space: nowrap;
             transition: all 0.2s;
@@ -204,13 +280,15 @@
         }
 
         .product-card {
-            background: #333;
+            background: var(--pos-bg-elevated);
+            color: var(--pos-text);
             border-radius: 12px;
             overflow: hidden;
             text-align: center;
             cursor: pointer;
-            transition: all 0.2s;
-            border: 2px solid transparent;
+            transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+            border: 1px solid var(--pos-card-border, rgba(0, 0, 0, 0.09));
+            box-shadow: var(--pos-card-shadow, 0 2px 8px rgba(0, 0, 0, 0.08));
             position: relative;
             display: flex;
             flex-direction: column;
@@ -220,14 +298,14 @@
         .product-card:hover {
             transform: translateY(-2px);
             border-color: var(--pos-primary);
-            box-shadow: 0 4px 12px rgba(79, 70, 229, 0.3);
+            box-shadow: 0 6px 18px rgba(79, 70, 229, 0.25), var(--pos-card-shadow, 0 2px 8px rgba(0, 0, 0, 0.08));
         }
 
         .product-img-wrapper {
             position: relative;
             width: 100%;
             height: 110px;
-            background: #2a2a35;
+            background: var(--pos-bg-subtle);
             display: flex;
             align-items: center;
             justify-content: center;
@@ -235,7 +313,7 @@
 
         .product-img-placeholder {
             font-size: 2.5rem;
-            color: #555;
+            color: var(--pos-image-placeholder);
         }
 
         .product-card-img {
@@ -265,11 +343,11 @@
 
         .product-card-footer {
             padding: 6px 8px;
-            background: #333;
+            background: var(--pos-bg-elevated);
         }
 
         .product-price {
-            color: var(--pos-success);
+            color: var(--pos-success-strong);
             font-weight: 700;
             font-size: 0.95rem;
             margin: 0;
@@ -308,7 +386,7 @@
         /* Cart Styles */
         .cart-header {
             padding: 1rem;
-            border-bottom: 1px solid #333;
+            border-bottom: 1px solid var(--pos-border);
             flex-shrink: 0;
         }
 
@@ -320,7 +398,7 @@
         }
 
         .cart-item {
-            background: #262638;
+            background: var(--pos-bg-soft);
             border-radius: 8px;
             padding: 0.75rem;
             margin-bottom: 0.5rem;
@@ -344,9 +422,9 @@
             width: 28px;
             height: 28px;
             border-radius: 6px;
-            border: none;
-            background: #444;
-            color: #fff;
+            border: 1px solid var(--pos-border);
+            background: var(--pos-qty-btn-bg);
+            color: var(--pos-text);
             cursor: pointer;
             display: flex;
             align-items: center;
@@ -355,6 +433,7 @@
 
         .qty-btn:hover {
             background: var(--pos-primary);
+            color: #fff;
         }
 
         .qty-value {
@@ -370,7 +449,7 @@
         }
 
         .cart-summary {
-            border-top: 1px solid #333;
+            border-top: 1px solid var(--pos-border);
             padding: 0.5rem 1rem;
             flex-shrink: 0;
         }
@@ -384,7 +463,7 @@
         .summary-total {
             font-size: 1.25rem;
             font-weight: 700;
-            color: var(--pos-success);
+            color: var(--pos-success-strong);
         }
 
         .cart-actions {
@@ -401,18 +480,37 @@
             position: relative;
         }
 
+        .customer-section .input-group-text,
+        .customer-section .form-control {
+            background: var(--pos-bg-elevated);
+            border-color: var(--pos-border-strong);
+            color: var(--pos-text);
+        }
+
+        .customer-section .form-control::placeholder {
+            color: var(--pos-text-muted);
+        }
+
+        .customer-section .form-control:focus {
+            background: var(--pos-bg-elevated-hover);
+            border-color: var(--pos-primary);
+            color: var(--pos-text);
+            box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.2);
+        }
+
         .customer-suggestions {
             position: absolute;
             top: 100%;
             left: 1rem;
             right: 1rem;
-            background: #333;
-            border: 1px solid #444;
+            background: var(--pos-bg-elevated);
+            border: 1px solid var(--pos-border-strong);
             border-radius: 0 0 8px 8px;
             max-height: 200px;
             overflow-y: auto;
             z-index: 1000;
             display: none;
+            box-shadow: 0 8px 24px var(--pos-shadow);
         }
 
         .customer-suggestions.show {
@@ -465,7 +563,7 @@
             flex-direction: column;
             align-items: center;
             justify-content: center;
-            color: #666;
+            color: var(--pos-text-faint);
         }
 
         .cart-empty i {
@@ -478,7 +576,7 @@
             display: none;
             position: fixed;
             inset: 0;
-            background: rgba(0, 0, 0, 0.8);
+            background: var(--pos-overlay);
             z-index: 1000;
             align-items: center;
             justify-content: center;
@@ -489,22 +587,35 @@
         }
 
         .checkout-dialog {
-            background: #262638;
+            background: var(--pos-bg-dialog);
+            color: var(--pos-text);
+            border: 1px solid var(--pos-border);
             border-radius: 16px;
             padding: 2rem;
             width: 400px;
             max-width: 90%;
+            box-shadow: var(--pos-dialog-shadow);
         }
 
         .checkout-input {
-            background: #333;
-            border: 2px solid #444;
-            color: #fff;
+            background: var(--pos-bg-elevated);
+            border: 2px solid var(--pos-border-strong);
+            color: var(--pos-text);
             padding: 1rem;
             font-size: 1.5rem;
             border-radius: 8px;
             text-align: center;
             width: 100%;
+        }
+
+        /* Amount field is locked while showing an exact (non-editable) total */
+        .checkout-input.bg-light {
+            background: var(--pos-bg-soft) !important;
+            color: var(--pos-text-muted) !important;
+        }
+
+        .checkout-input::placeholder {
+            color: var(--pos-text-faint);
         }
 
         .checkout-input:focus {
@@ -668,7 +779,7 @@
                 display: block;
                 width: 40px;
                 height: 4px;
-                background: #555;
+                background: var(--pos-drag-handle);
                 border-radius: 2px;
                 margin: 8px auto;
                 cursor: pointer;
@@ -805,14 +916,168 @@
                 visibility: visible;
             }
         }
+
+        /* POS Toast Notifications */
+        .pos-toast-container {
+            position: fixed;
+            top: 72px;
+            right: 1.25rem;
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            pointer-events: none;
+        }
+
+        .pos-toast {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.75rem 1.1rem;
+            border-radius: 12px;
+            font-size: 0.9rem;
+            font-weight: 500;
+            box-shadow: 0 6px 24px var(--pos-shadow);
+            opacity: 0;
+            transform: translateX(60px);
+            transition: all 0.3s cubic-bezier(0.175,0.885,0.32,1.275);
+            pointer-events: auto;
+            min-width: 260px;
+            max-width: 340px;
+        }
+
+        .pos-toast.show {
+            opacity: 1;
+            transform: translateX(0);
+        }
+
+        .pos-toast.hide {
+            opacity: 0;
+            transform: translateX(60px);
+        }
+
+        .pos-toast.toast-warning {
+            background: linear-gradient(135deg, #92400e, #b45309);
+            border-left: 4px solid #f59e0b;
+            color: #fef3c7;
+        }
+
+        .pos-toast.toast-error {
+            background: linear-gradient(135deg, #7f1d1d, #991b1b);
+            border-left: 4px solid #ef4444;
+            color: #fee2e2;
+        }
+
+        .pos-toast.toast-success {
+            background: linear-gradient(135deg, #064e3b, #065f46);
+            border-left: 4px solid #10b981;
+            color: #d1fae5;
+        }
+
+        .pos-toast .toast-icon {
+            font-size: 1.3rem;
+            flex-shrink: 0;
+        }
+
+        /* ── Light-mode fine tuning ─────────────────────────────── */
+        [data-bs-theme="light"] .pos-header {
+            box-shadow: 0 2px 10px rgba(79, 70, 229, 0.25);
+        }
+
+        /* Bootstrap's white close icon must stay dark on light dialogs */
+        [data-bs-theme="light"] .btn-close-white {
+            filter: none;
+        }
+
+        /* outline-light buttons are invisible on a light dialog background */
+        [data-bs-theme="light"] .checkout-dialog .btn-outline-light {
+            --bs-btn-color: var(--pos-text);
+            --bs-btn-border-color: var(--pos-border-strong);
+            --bs-btn-hover-color: var(--pos-text);
+            --bs-btn-hover-bg: var(--pos-bg-elevated-hover);
+            --bs-btn-hover-border-color: var(--pos-border-strong);
+            --bs-btn-active-color: var(--pos-text);
+            --bs-btn-active-bg: var(--pos-bg-soft);
+            --bs-btn-active-border-color: var(--pos-border-strong);
+        }
+
+        /* Keyboard key chips: use a neutral chip on light dialogs */
+        [data-bs-theme="light"] .checkout-dialog kbd {
+            background: #e5e7eb !important;
+            color: #111827 !important;
+        }
+
+        /* The shortcuts table sits on the dialog background, so drop table-dark in light mode */
+        [data-bs-theme="light"] #shortcuts-modal .table-dark {
+            --bs-table-bg: transparent;
+            --bs-table-color: var(--pos-text);
+            --bs-table-border-color: var(--pos-border);
+            --bs-table-striped-color: var(--pos-text);
+            --bs-table-hover-color: var(--pos-text);
+        }
+
+        [data-bs-theme="light"] #shortcuts-modal .table-dark tr.border-secondary {
+            border-color: var(--pos-border) !important;
+        }
+
+        /* Warning text needs a darker tone on a white background */
+        [data-bs-theme="light"] .checkout-dialog .text-warning,
+        [data-bs-theme="light"] #posBundlesModal .text-warning {
+            color: var(--pos-warning-strong) !important;
+        }
+
+        [data-bs-theme="light"] #posBundlesModal .modal-content {
+            border: 1px solid var(--pos-border);
+        }
+
+        /* Theme toggle button */
+        #theme-toggle {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 34px;
+            height: 30px;
+            padding: 0;
+        }
+
+        #theme-toggle i {
+            font-size: 0.95rem;
+        }
     </style>
 </head>
 
 <body>
     <!-- Header -->
     <header class="pos-header d-flex justify-content-between align-items-center">
-        <div class="d-flex align-items-center gap-3">
-            <h5 class="mb-0"><i class="bi bi-shop me-2"></i>{{ shop.name }}</h5>
+        <div class="d-flex align-items-center gap-2">
+            <h5 class="mb-0 text-nowrap"><i class="bi bi-shop me-2"></i>{{ shop.name }}</h5>
+            {% if request.user.tenant.use_strict_sales_workflow %}
+                {% if shop_settings.show_items_with_physical_stock_in_pos %}
+                <span class="badge bg-success text-white border border-white border-opacity-25" style="font-size: 0.72rem;" title="Floor Stock Active: POS displays physical on-hand stock">
+                    <i class="bi bi-boxes me-1"></i>Physical Stock
+                </span>
+                {% else %}
+                <span class="badge bg-info text-white border border-white border-opacity-25" style="font-size: 0.72rem;" title="Net Stock Active: POS deducts undispatched reservations">
+                    <i class="bi bi-calculator me-1"></i>Net Available
+                </span>
+                {% endif %}
+            {% endif %}
+            {% if is_hq_or_admin and available_pos_shops.count > 1 %}
+            <div class="dropdown">
+                <button class="btn btn-outline-light btn-sm dropdown-toggle py-0 px-2" type="button" data-bs-toggle="dropdown" style="font-size: 0.72rem;" title="Switch Shop Terminal">
+                    Switch Shop
+                </button>
+                <ul class="dropdown-menu dropdown-menu-dark shadow">
+                    {% for s in available_pos_shops %}
+                    <li>
+                        <a class="dropdown-item small {% if s.pk == shop.pk %}active{% endif %}" href="?shop={{ s.pk }}">
+                            <i class="bi bi-geo-alt me-1"></i>{{ s.name }}
+                        </a>
+                    </li>
+                    {% endfor %}
+                </ul>
+            </div>
+            {% endif %}
             <!-- Offline/Online Indicator -->
             <div class="offline-indicator online" id="offline-indicator">
                 <span class="status-dot"></span>
@@ -830,7 +1095,25 @@
             <a href="{% url 'core:dashboard' %}" class="btn btn-outline-light btn-sm" title="Dashboard">
                 <i class="bi bi-speedometer2"></i>
             </a>
-            <span class="text-light">{{ user.get_full_name|default:user.email }}</span>
+            <!-- Pending Digital Sales Button -->
+            <button class="btn btn-outline-warning btn-sm" id="btn-pending-ecash" style="display: none;" onclick="showPendingEcashModal()" title="Pending Digital Payments">
+                <i class="bi bi-hourglass-split"></i> Pending <span id="pending-ecash-badge" class="badge bg-danger ms-1">0</span>
+            </button>
+            <button class="btn btn-outline-info btn-sm" onclick="openShortcutsHelpModal()" title="Keyboard Shortcuts (?)">
+                <i class="bi bi-keyboard"></i>
+            </button>
+            <!-- Install PWA Button (Shown when browser supports installation) -->
+            <button class="btn btn-outline-success btn-sm" id="btn-pwa-install" style="display: none;"
+                onclick="triggerPwaInstall()" title="Install POS App on this Device">
+                <i class="bi bi-download me-1"></i>Install App
+            </button>
+            <!-- Light / Dark theme toggle -->
+            <button class="btn btn-outline-light btn-sm" id="theme-toggle" type="button"
+                onclick="toggleTheme()" title="Switch to light mode"
+                aria-label="Switch to light mode" aria-pressed="false">
+                <i class="bi bi-sun" id="theme-toggle-icon"></i>
+            </button>
+            <span class="text-light">{% if user %}{{ user.get_full_name|default:user.email }}{% else %}-{% endif %}</span>
             <a href="{% url 'core:logout' %}" class="btn btn-outline-light btn-sm">
                 <i class="bi bi-box-arrow-right"></i>
             </a>
@@ -838,11 +1121,13 @@
     </header>
     <!-- Sync Status Bar -->
     <div class="sync-status-bar" id="sync-status-bar">
+    <!-- POS Toast Container -->
+    <div class="pos-toast-container" id="pos-toast-container"></div>
         <i class="bi bi-arrow-repeat me-1"></i>
         <span id="sync-status-text">Syncing...</span>
     </div>
 
-    {% if not shift %}
+    {% if not shift and not request.user.tenant.waive_shift_requirement %}
     <div class="shift-banner">
         <i class="bi bi-exclamation-triangle me-2"></i>
         <strong>No open shift!</strong> Please open a shift before making sales.
@@ -856,15 +1141,20 @@
             <div class="search-box">
                 <i class="bi bi-search"></i>
                 <input type="text" id="product-search" class="form-control"
-                    placeholder="Search products by name, SKU, or barcode..." autocomplete="off">
+                    placeholder="Search products by name, SKU, or barcode... (F1 or / to focus)" autocomplete="off">
                 <div class="search-suggestions" id="search-suggestions"></div>
             </div>
 
-            <div class="category-tabs">
-                <button class="category-tab active" data-category="all">All</button>
-                {% for category in categories %}
-                <button class="category-tab" data-category="{{ category.name }}">{{ category.name }}</button>
-                {% endfor %}
+            <div class="category-tabs d-flex align-items-center justify-content-between">
+                <div class="d-flex flex-wrap gap-1 align-items-center" style="overflow-x: auto;">
+                    <button class="category-tab active" data-category="all">All</button>
+                    {% for category in categories %}
+                    <button class="category-tab" data-category="{{ category.name }}">{{ category.name }}</button>
+                    {% endfor %}
+                </div>
+                <button type="button" class="btn btn-warning btn-sm ms-2 px-3 fw-bold flex-shrink-0" id="btn-bundles-tab" onclick="openBundlesModal()">
+                    <i class="bi bi-boxes me-1"></i>Product Bundles (<span id="bundle-count-badge">0</span>)
+                </button>
             </div>
 
             <div class="products-grid" id="products-grid">
@@ -905,17 +1195,17 @@
             <!-- Customer Selection -->
             <div class="customer-section">
                 <div class="input-group input-group-sm">
-                    <span class="input-group-text bg-dark border-secondary"><i class="bi bi-person"></i></span>
-                    <input type="text" id="customer-search" class="form-control bg-dark text-white border-secondary"
-                        placeholder="Customer (optional)">
+                    <span class="input-group-text"><i class="bi bi-person"></i></span>
+                    <input type="text" id="customer-search" class="form-control"
+                        placeholder="Customer (optional - F6 to focus)">
                     <button class="btn btn-outline-secondary" type="button" id="btn-clear-customer"
                         style="display: none;">
                         <i class="bi bi-x"></i>
                     </button>
                 </div>
                 <!-- Customer Info Display -->
-                <div id="selected-customer-info" class="small mt-1 p-2 rounded bg-dark"
-                    style="display: none; border: 1px dashed #555;">
+                <div id="selected-customer-info" class="small mt-1 p-2 rounded"
+                    style="display: none; border: 1px dashed var(--pos-border-strong); background: var(--pos-bg-soft);">
                     <div class="d-flex justify-content-between">
                         <span class="fw-bold" id="cust-name"></span>
                         <span id="cust-balance"></span>
@@ -927,31 +1217,56 @@
             </div>
 
             <div class="cart-actions">
-                <button class="btn-pay btn-pay-cash" id="btn-pay-cash" disabled>
-                    <i class="bi bi-cash"></i> Pay Cash
+                {% if not request.user.tenant.use_strict_sales_workflow %}
+                <button class="btn-pay btn-pay-cash" id="btn-pay-cash" disabled title="Pay Cash (F2)">
+                    <i class="bi bi-cash"></i> <span>Pay Cash</span>
+                    <kbd class="badge bg-black bg-opacity-25 px-1 py-0 small text-white-50 ms-auto" style="font-size:0.68rem; font-weight:normal;">F2</kbd>
                 </button>
+                {% endif %}
+                {% if request.user.tenant.use_cashier_workflow or request.user.tenant.use_strict_sales_workflow %}
+                <button class="btn-pay" id="btn-create-invoice" disabled
+                    style="background: var(--pos-accent-strong); color:#fff;" title="Create Invoice (F2 / F8)">
+                    <i class="bi bi-receipt"></i> <span>Create Invoice</span>
+                    <kbd class="badge bg-black bg-opacity-25 px-1 py-0 small text-white-50 ms-auto" style="font-size:0.68rem; font-weight:normal;">F2</kbd>
+                </button>
+                {% endif %}
+                {% if not request.user.tenant.use_strict_sales_workflow %}
                 <button class="btn-pay btn-pay-credit" id="btn-pay-credit" disabled
-                    style="background: #e11d48; display: none;">
-                    <i class="bi bi-credit-card-2-front"></i> Sell on Credit
+                    style="background: var(--pos-credit); display: none;" title="Sell on Credit">
+                    <i class="bi bi-credit-card-2-front"></i> <span>Sell on Credit</span>
                 </button>
+                {% endif %}
+                {% if not request.user.tenant.use_strict_sales_workflow %}
                 <div class="d-flex gap-2 mb-2">
                     {% if shop_settings.enable_ecash_payment %}
-                    <button class="btn-pay btn-pay-ecash flex-fill" id="btn-pay-ecash" disabled>
-                        <i class="bi bi-credit-card"></i> Pay E-Cash
-                    </button>
+                    <div class="btn-group flex-fill">
+                        <button class="btn-pay btn-pay-ecash w-100" id="btn-pay-ecash" disabled title="Pay E-Cash (F4)">
+                            <i class="bi bi-credit-card"></i> <span>Pay E-Cash</span>
+                            <kbd class="badge bg-black bg-opacity-25 px-1 py-0 small text-white-50 ms-auto" style="font-size:0.68rem; font-weight:normal;">F4</kbd>
+                        </button>
+                        {% if available_providers|length > 1 %}
+                        <button class="btn-pay btn-pay-ecash" style="border-left: 1px solid rgba(255,255,255,0.2); padding: 0 12px; flex-grow: 0;" id="btn-change-ecash-provider" onclick="showProviderSelectModal(false)" title="Change E-Cash Platform">
+                            <i class="bi bi-gear"></i>
+                        </button>
+                        {% endif %}
+                    </div>
                     {% endif %}
                     {% if shop_settings.enable_momo_payment and request.user.tenant.allow_momo_payments %}
-                    <button class="btn-pay btn-pay-momo flex-fill" id="btn-pay-momo" disabled>
-                        <i class="bi bi-phone"></i> Local Momo
+                    <button class="btn-pay btn-pay-momo flex-fill" id="btn-pay-momo" disabled title="Local Momo (F3)">
+                        <i class="bi bi-phone"></i> <span>Local Momo</span>
+                        <kbd class="badge bg-black bg-opacity-25 px-1 py-0 small text-white-50 ms-auto" style="font-size:0.68rem; font-weight:normal;">F3</kbd>
                     </button>
                     {% endif %}
                 </div>
+                {% endif %}
                 <div class="d-flex gap-2">
-                    <button class="btn btn-outline-warning flex-fill" id="btn-discount">
-                        <i class="bi bi-percent"></i> Discount
+                    <button class="btn btn-outline-warning flex-fill d-flex align-items-center justify-content-center gap-1" id="btn-discount" title="Apply Discount (F7)">
+                        <i class="bi bi-percent"></i> <span>Discount</span>
+                        <kbd class="badge bg-black bg-opacity-25 px-1 py-0 small text-warning text-opacity-75 ms-1" style="font-size:0.68rem; font-weight:normal;">F7</kbd>
                     </button>
-                    <button class="btn btn-outline-danger flex-fill" id="btn-clear-cart">
-                        <i class="bi bi-trash"></i> Clear
+                    <button class="btn btn-outline-danger flex-fill d-flex align-items-center justify-content-center gap-1" id="btn-clear-cart" title="Clear Cart (F9)">
+                        <i class="bi bi-trash"></i> <span>Clear</span>
+                        <kbd class="badge bg-black bg-opacity-25 px-1 py-0 small text-danger text-opacity-75 ms-1" style="font-size:0.68rem; font-weight:normal;">F9</kbd>
                     </button>
                 </div>
             </div>
@@ -981,16 +1296,20 @@
             </div>
 
             <div class="mb-4" id="amount-received-container">
-                <label class="form-label">Amount Received</label>
-                <input type="number" class="checkout-input" id="amount-received" step="0.01" min="0" autofocus>
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <label class="form-label mb-0">Amount Received</label>
+                    <small class="text-muted"><kbd class="bg-secondary text-white px-1" style="font-size:0.75rem;">Enter</kbd> to submit</small>
+                </div>
+                <input type="number" class="checkout-input" id="amount-received" step="0.01" min="0" inputmode="decimal" autofocus>
+                <div class="form-text text-muted text-center mt-1 small" id="amount-received-subhint">Press <kbd class="bg-dark text-white px-1">Enter</kbd> to submit (leave blank for exact amount)</div>
             </div>
             <div class="mb-4" id="change-container">
                 <label class="form-label">Change</label>
                 <div class="h3" id="modal-change">{{ currency_symbol }}0.00</div>
             </div>
             <div class="d-flex gap-2">
-                <button class="btn btn-secondary flex-fill" onclick="closeCheckoutModal()">Cancel</button>
-                <button class="btn btn-success flex-fill" id="btn-complete-sale">Complete Sale</button>
+                <button class="btn btn-secondary flex-fill" onclick="closeCheckoutModal()">Cancel <kbd class="bg-dark text-white-50 ms-1 px-1 small">Esc</kbd></button>
+                <button class="btn btn-success flex-fill" id="btn-complete-sale">Complete Sale <kbd class="bg-dark text-white-50 ms-1 px-1 small">Enter</kbd></button>
             </div>
         </div>
     </div>
@@ -1018,11 +1337,252 @@
         </div>
     </div>
 
+    <!-- ── Create Invoice Modal ─────────────────────────────────── -->
+    <div class="checkout-modal" id="create-invoice-modal">
+        <div class="checkout-dialog" style="max-width:420px;">
+            <h4 class="mb-3 text-center" style="color:var(--pos-accent);">
+                <i class="bi bi-receipt me-2"></i>Create Invoice
+            </h4>
+            <p class="text-muted text-center small mb-3">
+                Enter customer details to generate a pending invoice. The customer takes the invoice code to the cashier for payment.
+            </p>
+            <div class="mb-3">
+                <label class="form-label">Customer Name <span class="text-danger">*</span></label>
+                <input type="text" class="checkout-input" id="invoice-customer-name"
+                    placeholder="Enter full name" style="font-size:1rem; padding:0.75rem;">
+                <div class="form-text text-muted small">Press <kbd class="bg-dark text-white px-1">Enter</kbd> to move to phone</div>
+            </div>
+            <div class="mb-4">
+                <label class="form-label">Phone Number <span class="text-danger">*</span></label>
+                <input type="tel" class="checkout-input" id="invoice-customer-phone"
+                    placeholder="e.g. 0244000000" style="font-size:1rem; padding:0.75rem;">
+                <div class="form-text text-muted small">Press <kbd class="bg-dark text-white px-1">Enter</kbd> to save invoice</div>
+            </div>
+            <div id="invoice-error" class="alert alert-danger py-2 small" style="display:none;"></div>
+            <div class="d-flex gap-2">
+                <button class="btn btn-secondary flex-fill" onclick="closeCreateInvoiceModal()">Cancel <kbd class="bg-dark text-white-50 ms-1 px-1 small">Esc</kbd></button>
+                <button class="btn flex-fill" id="btn-save-invoice"
+                    style="background:var(--pos-accent-strong);color:#fff;"
+                    onclick="saveInvoice()">
+                    <i class="bi bi-save me-1"></i>Save Invoice <kbd class="bg-dark text-white-50 ms-1 px-1 small">Enter</kbd>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Invoice Created Popup ─────────────────────────────────── -->
+    <div class="checkout-modal" id="invoice-created-modal">
+        <div class="checkout-dialog text-center" style="max-width:400px;">
+            <div class="mb-3" style="font-size:3rem; color:var(--pos-accent);">
+                <i class="bi bi-receipt-cutoff"></i>
+            </div>
+            <h4 class="mb-1" style="color:var(--pos-accent);">Invoice Created!</h4>
+            <p class="text-muted small mb-3">Give this code to the customer to present at the cashier for payment.</p>
+            <div class="p-3 mb-3 rounded"
+                style="background: var(--pos-bg-soft); border: 2px dashed var(--pos-accent);">
+                <div class="text-muted small mb-1">Invoice Code</div>
+                <div class="h2 fw-bold" id="invoice-code-display" style="color:var(--pos-accent); letter-spacing:2px;"></div>
+                <div class="text-muted small mt-2" id="invoice-customer-display"></div>
+                <div class="text-muted small" id="invoice-total-display"></div>
+            </div>
+            <div class="d-flex gap-2">
+                <button class="btn btn-outline-light flex-fill" onclick="closeInvoiceCreatedModal()">
+                    <i class="bi bi-plus me-1"></i>New Sale
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── E-Cash Provider Selection Modal ────────────────────── -->
+    <div class="checkout-modal" id="provider-select-modal">
+        <div class="checkout-dialog" style="max-width:420px;">
+            <h4 class="mb-3 text-center" style="color:var(--pos-accent);">
+                <i class="bi bi-phone me-2"></i>Select E-Cash Provider
+            </h4>
+            <p class="text-muted text-center small mb-3">
+                Choose the payment platform you want to use for this transaction.
+            </p>
+            <div id="provider-list-container" class="d-flex flex-column gap-2 mb-4">
+                <!-- Populated dynamically -->
+            </div>
+            <div class="d-flex gap-2">
+                <button class="btn btn-secondary flex-fill" onclick="closeProviderSelectModal()">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Number Prompt Modal ─────────────────────────────────── -->
+    <div class="checkout-modal" id="number-prompt-modal">
+        <div class="checkout-dialog" style="max-width:400px;">
+            <h4 class="mb-3 text-center" id="number-prompt-title" style="color:var(--pos-accent);">Title</h4>
+            <p class="text-muted text-center small mb-3" id="number-prompt-text">Message</p>
+            <div class="mb-4">
+                <input type="number" class="checkout-input" id="number-prompt-input" step="any" inputmode="decimal">
+            </div>
+            <div class="d-flex gap-2">
+                <button class="btn btn-secondary flex-fill" id="btn-number-prompt-cancel">Cancel</button>
+                <button class="btn flex-fill" id="btn-number-prompt-submit" style="background:var(--pos-accent-strong);color:#fff;">
+                    Submit
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Discount Modal ─────────────────────────────────── -->
+    <div class="checkout-modal" id="discount-modal">
+        <div class="checkout-dialog" style="max-width:400px;">
+            <h4 class="mb-3 text-center" style="color:var(--pos-accent);">
+                <i class="bi bi-tag me-2"></i>Apply Discount
+            </h4>
+            <div class="mb-3 d-flex gap-2">
+                <input type="radio" class="btn-check" name="discount-type" id="discount-amount-type" value="amount" checked autocomplete="off">
+                <label class="btn btn-outline-primary flex-fill" for="discount-amount-type">Amount (<span id="discount-currency-symbol"></span>)</label>
+
+                <input type="radio" class="btn-check" name="discount-type" id="discount-percent-type" value="percent" autocomplete="off">
+                <label class="btn btn-outline-primary flex-fill" for="discount-percent-type">Percentage (%)</label>
+            </div>
+            <div class="mb-4">
+                <input type="number" class="checkout-input" id="discount-input" step="any" inputmode="decimal" placeholder="0.00">
+                <div class="form-text text-muted text-center mt-1 small">Press <kbd class="bg-dark text-white px-1">Enter</kbd> to apply</div>
+            </div>
+            <div class="d-flex gap-2">
+                <button class="btn btn-secondary flex-fill" onclick="closeDiscountModal()">Cancel <kbd class="bg-dark text-white-50 ms-1 px-1 small">Esc</kbd></button>
+                <button class="btn flex-fill" id="btn-discount-submit" style="background:var(--pos-accent-strong);color:#fff;" onclick="submitDiscount()">
+                    Apply <kbd class="bg-dark text-white-50 ms-1 px-1 small">Enter</kbd>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Pending E-Cash Sales Modal ──────────────────────────── -->
+    <div class="checkout-modal" id="pending-ecash-modal">
+        <div class="checkout-dialog" style="max-width:500px; max-height:80vh; display:flex; flex-direction:column;">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h4 class="mb-0" style="color:var(--pos-warning-strong);"><i class="bi bi-hourglass-split me-2"></i>Pending Digital Payments</h4>
+                <button type="button" class="btn-close btn-close-white" onclick="closePendingEcashModal()"></button>
+            </div>
+            <p class="text-muted small mb-3">These are digital payments that were initialized but not confirmed. You can verify their status here if the system delayed previously. If they failed, void them from Sales History.</p>
+            <div id="pending-ecash-list" class="flex-grow-1 overflow-auto mb-3" style="min-height:200px; max-height: 400px; padding-right: 5px;">
+                <div class="text-center text-muted py-4"><i class="bi bi-arrow-repeat spin"></i> Loading...</div>
+            </div>
+            <div class="d-flex gap-2">
+                <button class="btn btn-secondary flex-fill" onclick="closePendingEcashModal()">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Keyboard Shortcuts Modal ────────────────────────────── -->
+    <div class="checkout-modal" id="shortcuts-modal">
+        <div class="checkout-dialog" style="max-width:500px;">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h4 class="mb-0 text-warning"><i class="bi bi-keyboard me-2"></i>POS Keyboard Shortcuts</h4>
+                <button type="button" class="btn-close btn-close-white" onclick="closeShortcutsHelpModal()"></button>
+            </div>
+            <div class="table-responsive small mb-3">
+                <table class="table table-dark table-sm table-borderless align-middle mb-0">
+                    <tbody>
+                        <tr class="border-bottom border-secondary border-opacity-25"><td style="width:130px;"><kbd class="bg-secondary text-white px-2 py-1">Enter</kbd></td><td>Submit amount in checkout (or auto-fills exact amount if empty)</td></tr>
+                        <tr class="border-bottom border-secondary border-opacity-25"><td><kbd class="bg-secondary text-white px-2 py-1">Enter</kbd> (Search)</td><td>Add selected product to cart / Open checkout if search is empty</td></tr>
+                        <tr class="border-bottom border-secondary border-opacity-25"><td><kbd class="bg-secondary text-white px-2 py-1">Esc</kbd></td><td>Close any active modal or clear product/customer search</td></tr>
+                        <tr class="border-bottom border-secondary border-opacity-25"><td><kbd class="bg-secondary text-white px-2 py-1">F1</kbd> or <kbd class="bg-secondary text-white px-2 py-1">/</kbd></td><td>Focus Product Search (or scan barcode)</td></tr>
+                        <tr class="border-bottom border-secondary border-opacity-25"><td><kbd class="bg-secondary text-white px-2 py-1">F2</kbd></td><td>Pay Cash (or Create Invoice in Strict Workflow)</td></tr>
+                        <tr class="border-bottom border-secondary border-opacity-25"><td><kbd class="bg-secondary text-white px-2 py-1">F3</kbd></td><td>Local Mobile Money (Momo)</td></tr>
+                        <tr class="border-bottom border-secondary border-opacity-25"><td><kbd class="bg-secondary text-white px-2 py-1">F4</kbd></td><td>Pay E-Cash (Paystack)</td></tr>
+                        <tr class="border-bottom border-secondary border-opacity-25"><td><kbd class="bg-secondary text-white px-2 py-1">F6</kbd></td><td>Focus Customer Search (<kbd>&darr;</kbd> <kbd>&uarr;</kbd> <kbd>Enter</kbd> to select)</td></tr>
+                        <tr class="border-bottom border-secondary border-opacity-25"><td><kbd class="bg-secondary text-white px-2 py-1">F7</kbd></td><td>Apply Discount (<kbd>Enter</kbd> applies)</td></tr>
+                        <tr class="border-bottom border-secondary border-opacity-25"><td><kbd class="bg-secondary text-white px-2 py-1">F8</kbd></td><td>Create Invoice (<kbd>Enter</kbd> saves)</td></tr>
+                        <tr class="border-bottom border-secondary border-opacity-25"><td><kbd class="bg-secondary text-white px-2 py-1">F9</kbd></td><td>Clear Cart</td></tr>
+                        <tr><td><kbd class="bg-secondary text-white px-2 py-1">?</kbd></td><td>Show this keyboard shortcuts guide</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <button class="btn btn-secondary w-100" onclick="closeShortcutsHelpModal()">Close <kbd class="bg-dark text-white-50 ms-1 px-1 small">Esc</kbd></button>
+        </div>
+    </div>
+
+    <!-- ── App Custom Message Dialog Modal (Replaces browser alert & confirm) ── -->
+    <div class="checkout-modal" id="pos-message-modal" style="z-index: 10050;">
+        <div class="checkout-dialog text-center" style="max-width:440px; padding: 24px; border: 1px solid var(--pos-border); border-radius: 16px; box-shadow: 0 15px 35px rgba(0,0,0,0.5);">
+            <div id="pos-message-icon" class="mb-3" style="font-size:3.2rem; line-height: 1;">
+                <i class="bi bi-info-circle-fill text-info"></i>
+            </div>
+            <h4 class="mb-2" id="pos-message-title" style="color:var(--pos-accent); font-weight: 600;">Notification</h4>
+            <div class="text-muted small mb-4" id="pos-message-body" style="font-size:0.95rem; line-height: 1.5; max-height: 250px; overflow-y: auto;">
+                Message content goes here.
+            </div>
+            <div class="d-flex gap-2" id="pos-message-actions">
+                <button class="btn btn-secondary flex-fill" id="btn-pos-message-cancel" style="display:none;">Cancel</button>
+                <button class="btn flex-fill" id="btn-pos-message-confirm" style="background:var(--pos-accent-strong); color:#fff; font-weight:600;">
+                    OK
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── In-App E-Cash Payment Modal ───────────────────────── -->
+    <div class="checkout-modal" id="ecash-active-modal" style="z-index: 10000; background: rgba(15, 23, 42, 0.75); backdrop-filter: blur(3px);">
+        <div class="checkout-dialog ecash-active-dialog" style="max-width:580px; width: 95%; max-height:92vh; display:flex; flex-direction:column; padding:0; overflow:hidden; border: 1px solid var(--pos-border); border-radius: 16px; box-shadow: 0 25px 50px rgba(0,0,0,0.6); background: var(--pos-bg-card, #1e293b);">
+            <!-- Header -->
+            <div class="p-3 d-flex justify-content-between align-items-center border-bottom border-secondary border-opacity-25" style="background: rgba(0,0,0,0.25);">
+                <div class="d-flex align-items-center gap-2">
+                    <div style="font-size: 1.3rem; color: var(--pos-accent);"><i class="bi bi-phone"></i></div>
+                    <div>
+                        <div class="fw-bold" style="color: var(--pos-text-primary, #fff); font-size: 1.05rem;" id="ecash-modal-title">E-Cash Payment</div>
+                        <div class="small text-muted" id="ecash-modal-subtitle">Processing via Gateway</div>
+                    </div>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-success fs-6 fw-bold px-2 py-1" id="ecash-modal-amount">GHS 0.00</span>
+                    <button type="button" class="btn-close btn-close-white ms-1" onclick="cancelECashPayment()" title="Close payment view"></button>
+                </div>
+            </div>
+
+            <!-- Customer Info & Tool Bar -->
+            <div class="px-3 py-2 bg-dark bg-opacity-50 border-bottom border-secondary border-opacity-25 d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="text-muted"><i class="bi bi-person-fill"></i> <span id="ecash-phone-label">Customer MoMo:</span></span>
+                    <span class="badge bg-secondary font-monospace" id="ecash-phone-display" style="font-size:0.9rem; letter-spacing:0.5px;">-</span>
+                    <button type="button" class="btn btn-xs btn-outline-light py-0 px-2" id="btn-ecash-copy-phone" onclick="copyECashPhone()" title="Copy phone number">
+                        <i class="bi bi-clipboard me-1"></i>Copy
+                    </button>
+                </div>
+                <div class="d-flex align-items-center gap-1">
+                    <button type="button" class="btn btn-xs btn-outline-info py-0 px-2" id="btn-ecash-popout" onclick="popOutECashWindow()" title="Pop out into floating window beside POS">
+                        <i class="bi bi-box-arrow-up-right me-1"></i>Pop Out
+                    </button>
+                </div>
+            </div>
+
+            <!-- Live Status Ticker -->
+            <div class="px-3 py-2 bg-black bg-opacity-40 border-bottom border-secondary border-opacity-25 d-flex justify-content-between align-items-center small">
+                <div class="d-flex align-items-center text-warning">
+                    <span class="spinner-grow spinner-grow-sm me-2 text-warning" role="status" style="width: 0.8rem; height: 0.8rem;"></span>
+                    <span id="ecash-ticker-msg">Awaiting customer payment...</span>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-warning py-0 px-2" id="btn-ecash-manual-verify" onclick="triggerManualVerification()">
+                    <i class="bi bi-arrow-repeat me-1"></i>Verify Now
+                </button>
+            </div>
+
+            <!-- Dynamic Modal Body: IFrame or USSD View -->
+            <div id="ecash-modal-body" class="flex-grow-1 position-relative" style="min-height: 440px; background: #ffffff;">
+                <!-- Loaded dynamically -->
+            </div>
+
+            <!-- Footer -->
+            <div class="p-2 px-3 border-top border-secondary border-opacity-25 d-flex justify-content-between align-items-center small bg-dark bg-opacity-25">
+                <span class="text-muted font-monospace small" id="ecash-ref-display">REF: -</span>
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="cancelECashPayment()">Cancel Payment</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Mobile Cart Toggle Button -->
     <button class="mobile-cart-toggle" id="mobile-cart-toggle" onclick="toggleMobileCart()">
         <i class="bi bi-cart3"></i>
         <span class="cart-badge" id="mobile-cart-badge">0</span>
     </button>
+
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script src="{% static 'js/offline-sync.js' %}"></script>
@@ -1032,22 +1592,320 @@
     <script src="{% static 'js/db.js' %}"></script>
     <script src="{% static 'js/unified-sync-manager.js' %}"></script>
     
+    <!-- POS Initial Context Data (Safe JSON Elements to avoid IDE/Linter syntax errors) -->
+    <script id="pos-context-data" type="application/json">
+    {
+        "tenantId": {{ request.user.tenant.id|default:"null" }},
+        "shopId": {{ shop.id|default:"null" }},
+        "userId": {{ request.user.id|default:"null" }},
+        "currency": "{{ currency_symbol|default:'$'|escapejs }}",
+        "csrfToken": "{{ csrf_token }}",
+        "syncUrl": "{% url 'sales:api_sync_offline_sales' %}",
+        "batchSyncUrl": "{% url 'sales:api_sync_offline_batch' %}",
+        "checkoutUrl": "/sales/api/checkout/",
+        "hasShift": {% if shift %}true{% else %}false{% endif %},
+        "waiveShift": {% if request.user.tenant.waive_shift_requirement %}true{% else %}false{% endif %},
+        "allowNegativeStock": {% if allow_negative_stock %}true{% else %}false{% endif %},
+        "disallowManualMomo": {% if shop_settings.disallow_manual_momo_amount %}true{% else %}false{% endif %}
+    }
+    </script>
+    <script id="pos-products-data" type="application/json">{{ products|default:"[]"|safe }}</script>
+    <script id="pos-bundles-data" type="application/json">{{ bundles|default:"[]"|safe }}</script>
+    <script id="pos-customers-data" type="application/json">{{ customers|default:"[]"|safe }}</script>
+    <script id="pos-providers-data" type="application/json">{{ available_providers|default:"[]"|safe }}</script>
+
     <script>
         // Global Context for Offline Sync
-        const TENANT_ID = {{ request.user.tenant.id|default:"null" }};
-        const SHOP_ID = {{ shop.id|default:"null" }};
-        const USER_ID = {{ request.user.id|default:"null" }};
+        const _posContext = JSON.parse(document.getElementById('pos-context-data').textContent || '{}');
+        const TENANT_ID = _posContext.tenantId;
+        const SHOP_ID = _posContext.shopId;
+        const USER_ID = _posContext.userId;
+        const CURRENCY = _posContext.currency;
+        const CSRF_TOKEN = _posContext.csrfToken;
+        const SYNC_URL = _posContext.syncUrl;
+        const BATCH_SYNC_URL = _posContext.batchSyncUrl;
+        const CHECKOUT_URL = _posContext.checkoutUrl;
+        const HAS_SHIFT = _posContext.hasShift;
+        const WAIVE_SHIFT = _posContext.waiveShift;
+        const ALLOW_NEGATIVE_STOCK = _posContext.allowNegativeStock;
+        const DISALLOW_MANUAL_MOMO = _posContext.disallowManualMomo;
 
-        const CURRENCY = '{{ currency_symbol }}';
-        const PRODUCTS = {{ products| safe }};
-        const CUSTOMERS = {{ customers| safe }};
-        const CSRF_TOKEN = '{{ csrf_token }}';
-        const SYNC_URL = '{% url "sales:api_sync_offline_sales" %}';
-        const CHECKOUT_URL = '/sales/api/checkout/';
-        const HAS_SHIFT = {% if shift %}true{% else %} false{% endif %};
+        let PRODUCTS = JSON.parse(document.getElementById('pos-products-data').textContent || '[]');
+        let BUNDLES = JSON.parse(document.getElementById('pos-bundles-data').textContent || '[]');
+        let CUSTOMERS = JSON.parse(document.getElementById('pos-customers-data').textContent || '[]');
+        let AVAILABLE_PROVIDERS = JSON.parse(document.getElementById('pos-providers-data').textContent || '[]');
+
+        // Offline catalog resilience: cache fresh copies and hydrate on empty offline boot
+        try {
+            if (PRODUCTS && PRODUCTS.length > 0) {
+                localStorage.setItem('pos_cached_products', JSON.stringify(PRODUCTS));
+            } else {
+                const cachedProducts = localStorage.getItem('pos_cached_products');
+                if (cachedProducts) PRODUCTS = JSON.parse(cachedProducts);
+            }
+
+            if (BUNDLES && BUNDLES.length > 0) {
+                localStorage.setItem('pos_cached_bundles', JSON.stringify(BUNDLES));
+            } else {
+                const cachedBundles = localStorage.getItem('pos_cached_bundles');
+                if (cachedBundles) BUNDLES = JSON.parse(cachedBundles);
+            }
+
+            if (CUSTOMERS && CUSTOMERS.length > 0) {
+                localStorage.setItem('pos_cached_customers', JSON.stringify(CUSTOMERS));
+            } else {
+                const cachedCustomers = localStorage.getItem('pos_cached_customers');
+                if (cachedCustomers) CUSTOMERS = JSON.parse(cachedCustomers);
+            }
+
+            if (AVAILABLE_PROVIDERS && AVAILABLE_PROVIDERS.length > 0) {
+                localStorage.setItem('pos_cached_providers', JSON.stringify(AVAILABLE_PROVIDERS));
+            } else {
+                const cachedProviders = localStorage.getItem('pos_cached_providers');
+                if (cachedProviders) AVAILABLE_PROVIDERS = JSON.parse(cachedProviders);
+            }
+        } catch (storageErr) {
+            console.warn('[POS] Catalog storage error:', storageErr);
+        }
+
+        // --- POS Toast Notification System ---
+        function showPosToast(message, type = 'warning', durationMs = 3500) {
+            const container = document.getElementById('pos-toast-container');
+            const iconMap = {
+                warning: 'bi-exclamation-triangle-fill',
+                error:   'bi-x-circle-fill',
+                success: 'bi-check-circle-fill'
+            };
+            const toast = document.createElement('div');
+            toast.className = `pos-toast toast-${type}`;
+            toast.innerHTML = `<i class="bi ${iconMap[type] || iconMap.warning} toast-icon"></i><span>${message}</span>`;
+            container.appendChild(toast);
+            // Trigger animation
+            requestAnimationFrame(() => { requestAnimationFrame(() => { toast.classList.add('show'); }); });
+            // Auto remove
+            setTimeout(() => {
+                toast.classList.remove('show');
+                toast.classList.add('hide');
+                setTimeout(() => toast.remove(), 350);
+            }, durationMs);
+        }
+
+        function promptAsync(title, message, defaultValue = '', type = 'number') {
+            return new Promise((resolve) => {
+                document.getElementById('number-prompt-title').innerHTML = title;
+                document.getElementById('number-prompt-text').innerHTML = message;
+                const input = document.getElementById('number-prompt-input');
+                input.type = type;
+                input.value = defaultValue;
+                
+                const modal = document.getElementById('number-prompt-modal');
+                modal.classList.add('active');
+                
+                const oldBtn = document.getElementById('btn-number-prompt-submit');
+                const newBtn = oldBtn.cloneNode(true);
+                oldBtn.parentNode.replaceChild(newBtn, oldBtn);
+                
+                const cancelBtn = document.getElementById('btn-number-prompt-cancel');
+                const newCancelBtn = cancelBtn.cloneNode(true);
+                cancelBtn.parentNode.replaceChild(newCancelBtn, cancelBtn);
+                
+                const cleanup = () => {
+                    modal.classList.remove('active');
+                    document.removeEventListener('keydown', keydownHandler);
+                };
+                
+                newBtn.addEventListener('click', () => {
+                    cleanup();
+                    resolve(input.value);
+                });
+                
+                newCancelBtn.addEventListener('click', () => {
+                    cleanup();
+                    resolve(null);
+                });
+                
+                const keydownHandler = function(e) {
+                    if (!modal.classList.contains('active')) return;
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        newBtn.click();
+                    } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        newCancelBtn.click();
+                    }
+                };
+                document.addEventListener('keydown', keydownHandler);
+
+                setTimeout(() => {
+                    input.focus();
+                    input.select();
+                }, 100);
+            });
+        }
+
+        // ── Custom Alert & Confirm System (replaces native window alert/confirm) ──
+        function showPosAlert(title, message, type = 'info') {
+            return new Promise((resolve) => {
+                const modal = document.getElementById('pos-message-modal');
+                const titleEl = document.getElementById('pos-message-title');
+                const bodyEl = document.getElementById('pos-message-body');
+                const iconEl = document.getElementById('pos-message-icon');
+                const confirmBtn = document.getElementById('btn-pos-message-confirm');
+                const cancelBtn = document.getElementById('btn-pos-message-cancel');
+
+                const icons = {
+                    success: '<i class="bi bi-check-circle-fill text-success"></i>',
+                    error:   '<i class="bi bi-x-circle-fill text-danger"></i>',
+                    warning: '<i class="bi bi-exclamation-triangle-fill text-warning"></i>',
+                    info:    '<i class="bi bi-info-circle-fill text-info"></i>'
+                };
+
+                iconEl.innerHTML = icons[type] || icons.info;
+                titleEl.textContent = title;
+                bodyEl.innerHTML = message;
+                cancelBtn.style.display = 'none';
+                confirmBtn.textContent = 'OK';
+                confirmBtn.className = 'btn flex-fill ' + (type === 'error' ? 'btn-danger' : (type === 'success' ? 'btn-success' : 'btn-primary'));
+
+                modal.classList.add('active');
+
+                const cleanup = () => {
+                    modal.classList.remove('active');
+                    document.removeEventListener('keydown', keydownHandler);
+                    confirmBtn.removeEventListener('click', clickHandler);
+                };
+
+                const clickHandler = () => {
+                    cleanup();
+                    resolve(true);
+                };
+
+                const keydownHandler = (e) => {
+                    if (!modal.classList.contains('active')) return;
+                    if (e.key === 'Enter' || e.key === 'Escape') {
+                        e.preventDefault();
+                        cleanup();
+                        resolve(true);
+                    }
+                };
+
+                confirmBtn.addEventListener('click', clickHandler);
+                document.addEventListener('keydown', keydownHandler);
+                setTimeout(() => confirmBtn.focus(), 80);
+            });
+        }
+
+        function showPosConfirm(title, message, confirmText = 'Confirm', cancelText = 'Cancel', type = 'warning') {
+            return new Promise((resolve) => {
+                const modal = document.getElementById('pos-message-modal');
+                const titleEl = document.getElementById('pos-message-title');
+                const bodyEl = document.getElementById('pos-message-body');
+                const iconEl = document.getElementById('pos-message-icon');
+                const confirmBtn = document.getElementById('btn-pos-message-confirm');
+                const cancelBtn = document.getElementById('btn-pos-message-cancel');
+
+                const icons = {
+                    success: '<i class="bi bi-check-circle-fill text-success"></i>',
+                    error:   '<i class="bi bi-x-circle-fill text-danger"></i>',
+                    danger:  '<i class="bi bi-exclamation-octagon-fill text-danger"></i>',
+                    warning: '<i class="bi bi-exclamation-triangle-fill text-warning"></i>',
+                    info:    '<i class="bi bi-question-circle-fill text-info"></i>'
+                };
+
+                iconEl.innerHTML = icons[type] || icons.warning;
+                titleEl.textContent = title;
+                bodyEl.innerHTML = message;
+                cancelBtn.style.display = 'block';
+                cancelBtn.textContent = cancelText;
+                confirmBtn.textContent = confirmText;
+                confirmBtn.className = 'btn flex-fill ' + (type === 'danger' || type === 'error' ? 'btn-danger' : 'btn-primary');
+
+                modal.classList.add('active');
+
+                const cleanup = () => {
+                    modal.classList.remove('active');
+                    document.removeEventListener('keydown', keydownHandler);
+                    confirmBtn.removeEventListener('click', onConfirm);
+                    cancelBtn.removeEventListener('click', onCancel);
+                };
+
+                const onConfirm = () => {
+                    cleanup();
+                    resolve(true);
+                };
+
+                const onCancel = () => {
+                    cleanup();
+                    resolve(false);
+                };
+
+                const keydownHandler = (e) => {
+                    if (!modal.classList.contains('active')) return;
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        onConfirm();
+                    } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        onCancel();
+                    }
+                };
+
+                confirmBtn.addEventListener('click', onConfirm);
+                cancelBtn.addEventListener('click', onCancel);
+                document.addEventListener('keydown', keydownHandler);
+                setTimeout(() => confirmBtn.focus(), 80);
+            });
+        }
+
+        // Global fallback so any untrapped alert() automatically routes to custom dialog
+        window.posAlert = showPosAlert;
+        window.posConfirm = showPosConfirm;
+
+        // ── Theme (light / dark) ─────────────────────────────────
+        const THEME_STORAGE_KEY = 'pos-theme';
+
+        function getStoredTheme() {
+            try {
+                const saved = localStorage.getItem(THEME_STORAGE_KEY);
+                return (saved === 'light' || saved === 'dark') ? saved : null;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function getCurrentTheme() {
+            return document.documentElement.getAttribute('data-bs-theme') === 'light' ? 'light' : 'dark';
+        }
+
+        function applyTheme(theme) {
+            const isLight = theme === 'light';
+            document.documentElement.setAttribute('data-bs-theme', isLight ? 'light' : 'dark');
+
+            const btn = document.getElementById('theme-toggle');
+            const icon = document.getElementById('theme-toggle-icon');
+            const label = isLight ? 'Switch to dark mode' : 'Switch to light mode';
+
+            if (btn) {
+                btn.title = label;
+                btn.setAttribute('aria-label', label);
+                btn.setAttribute('aria-pressed', isLight ? 'true' : 'false');
+            }
+            if (icon) {
+                icon.className = isLight ? 'bi bi-moon-stars' : 'bi bi-sun';
+            }
+        }
+
+        function toggleTheme() {
+            const next = getCurrentTheme() === 'light' ? 'dark' : 'light';
+            applyTheme(next);
+            try {
+                localStorage.setItem(THEME_STORAGE_KEY, next);
+            } catch (e) { /* localStorage unavailable - theme applies for this page only */ }
+        }
 
         let cart = [];
-        let discountAmount = 0;
+        let discountType = 'amount';
+        let discountValue = 0;
         let currentCategory = 'all';
         let selectedCustomer = null;
         let paymentMode = 'CASH'; // CASH, ECASH, CREDIT
@@ -1057,6 +1915,7 @@
         const syncManager = new OfflineSyncManager({
             csrfToken: CSRF_TOKEN,
             syncUrl: SYNC_URL,
+            batchSyncUrl: BATCH_SYNC_URL,
             checkoutUrl: CHECKOUT_URL,
             onStatusChange: function(isOnline) {
                 const indicator = document.getElementById('offline-indicator');
@@ -1092,17 +1951,22 @@
                 const bar = document.getElementById('sync-status-bar');
                 const text = document.getElementById('sync-status-text');
                 bar.classList.add('active');
-                text.textContent = `Syncing sale ${current} of ${total}...`;
+                text.textContent = `Batch syncing sales: ${current} of ${total}...`;
             },
-            onSyncComplete: function(synced, failed) {
+            onSyncComplete: function(synced, failed, conflicts = 0) {
                 const bar = document.getElementById('sync-status-bar');
                 const text = document.getElementById('sync-status-text');
-                if (failed === 0) {
-                    text.textContent = `✓ ${synced} sale(s) synced successfully!`;
+                if (failed === 0 && conflicts === 0) {
+                    text.textContent = `✓ All ${synced} sale(s) synced cleanly!`;
+                    showPosToast(`✓ All ${synced} offline sales synced successfully!`, 'success', 4000);
+                } else if (conflicts > 0) {
+                    text.textContent = `✓ ${synced} synced (${conflicts} with stock adjustments)`;
+                    showPosToast(`Synced ${synced} sales (${conflicts} had inventory adjustments)`, 'warning', 6000);
                 } else {
                     text.textContent = `${synced} synced, ${failed} failed - check sales history`;
+                    showPosToast(`${synced} synced, ${failed} failed to sync`, 'error', 5000);
                 }
-                setTimeout(() => bar.classList.remove('active'), 4000);
+                setTimeout(() => bar.classList.remove('active'), 4500);
             },
             onSyncError: function(error) {
                 console.error('Sync error:', error);
@@ -1111,10 +1975,15 @@
 
         // Initialize
         document.addEventListener('DOMContentLoaded', function () {
+            applyTheme(getStoredTheme() || getCurrentTheme());
             renderProducts();
             loadCartFromStorage();
             initSearchAutocomplete();
             initCustomerSearch(); // NEW
+            fetchPendingEcashSales(); // Fetch on load
+            
+            // Auto fetch pending sales periodically
+            setInterval(fetchPendingEcashSales, 60000);
 
             // Category tabs
             document.querySelectorAll('.category-tab').forEach(tab => {
@@ -1127,9 +1996,12 @@
             });
 
             // Payment buttons - check for open shift first
-            document.getElementById('btn-pay-cash').addEventListener('click', () => {
-                if (checkShiftBeforePayment('CASH')) openCheckout('CASH');
-            });
+            const btnPayCash = document.getElementById('btn-pay-cash');
+            if (btnPayCash) {
+                btnPayCash.addEventListener('click', () => {
+                    if (checkShiftBeforePayment('CASH')) openCheckout('CASH');
+                });
+            }
             if (document.getElementById('btn-pay-credit')) {
                 document.getElementById('btn-pay-credit').addEventListener('click', () => {
                     if (checkShiftBeforePayment('CREDIT')) openCheckout('CREDIT');
@@ -1149,15 +2021,106 @@
             document.getElementById('btn-discount').addEventListener('click', applyDiscount);
 
             // Checkout modal
-            document.getElementById('amount-received').addEventListener('input', updateChange);
+            const amountReceivedInput = document.getElementById('amount-received');
+            amountReceivedInput.addEventListener('input', updateChange);
             document.getElementById('btn-complete-sale').addEventListener('click', completeSale);
 
-            // Block 'e', 'E', '+', '-' keys in amount input (number inputs allow these for scientific notation)
-            document.getElementById('amount-received').addEventListener('keydown', function (e) {
+            // Block manual entry for Momo if DISALLOW_MANUAL_MOMO is active,
+            // block 'e', 'E', '+', '-' keys in amount input (number inputs allow these for scientific notation),
+            // and handle Enter (submit/tender exact) and Escape (close modal)
+            amountReceivedInput.addEventListener('keydown', function (e) {
+                const isPaymentOnAccount = cart.length === 0 && selectedCustomer;
+                if (paymentMode === 'MOMO' && DISALLOW_MANUAL_MOMO && !isPaymentOnAccount) {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const completeBtn = document.getElementById('btn-complete-sale');
+                        if (completeBtn && !completeBtn.disabled) completeBtn.click();
+                        return;
+                    } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        closeCheckoutModal();
+                        return;
+                    } else if (e.key === 'Tab') {
+                        return;
+                    }
+                    e.preventDefault();
+                    return;
+                }
+
                 if (['e', 'E', '+', '-'].includes(e.key)) {
+                    e.preventDefault();
+                    return;
+                }
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (!this.value.trim()) {
+                        const total = calculateTotal();
+                        if (total > 0 && (paymentMode === 'CASH' || paymentMode === 'MOMO')) {
+                            this.value = total.toFixed(2);
+                            updateChange();
+                        }
+                    }
+                    const completeBtn = document.getElementById('btn-complete-sale');
+                    if (completeBtn && !completeBtn.disabled) completeBtn.click();
+                } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    closeCheckoutModal();
+                }
+            });
+
+            amountReceivedInput.addEventListener('beforeinput', function (e) {
+                const isPaymentOnAccount = cart.length === 0 && selectedCustomer;
+                if (paymentMode === 'MOMO' && DISALLOW_MANUAL_MOMO && !isPaymentOnAccount) {
                     e.preventDefault();
                 }
             });
+
+            amountReceivedInput.addEventListener('paste', function (e) {
+                const isPaymentOnAccount = cart.length === 0 && selectedCustomer;
+                if (paymentMode === 'MOMO' && DISALLOW_MANUAL_MOMO && !isPaymentOnAccount) {
+                    e.preventDefault();
+                }
+            });
+
+            // Discount modal keyboard handling
+            const discountInput = document.getElementById('discount-input');
+            if (discountInput) {
+                discountInput.addEventListener('keydown', function (e) {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        submitDiscount();
+                    } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        closeDiscountModal();
+                    }
+                });
+            }
+
+            // Create Invoice inputs keyboard handling
+            const invCustName = document.getElementById('invoice-customer-name');
+            const invCustPhone = document.getElementById('invoice-customer-phone');
+            if (invCustName) {
+                invCustName.addEventListener('keydown', function (e) {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (invCustPhone) invCustPhone.focus();
+                    } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        closeCreateInvoiceModal();
+                    }
+                });
+            }
+            if (invCustPhone) {
+                invCustPhone.addEventListener('keydown', function (e) {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        saveInvoice();
+                    } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        closeCreateInvoiceModal();
+                    }
+                });
+            }
 
             // Mobile: Cart header click to toggle
             const cartHeader = document.querySelector('.cart-header');
@@ -1191,25 +2154,39 @@
             const searchInput = document.getElementById('customer-search');
             const suggestions = document.getElementById('customer-suggestions');
             const clearBtn = document.getElementById('btn-clear-customer');
+            let selectedCustIndex = -1;
+            let currentCustMatches = [];
+
+            function updateCustSuggestionSelection(items, index) {
+                items.forEach((item, i) => {
+                    item.classList.toggle('active', i === index);
+                });
+                if (index >= 0 && items[index]) {
+                    items[index].scrollIntoView({ block: 'nearest' });
+                }
+            }
 
             searchInput.addEventListener('input', function () {
                 const query = this.value.trim().toLowerCase();
                 suggestions.innerHTML = '';
+                selectedCustIndex = -1;
 
                 if (query.length < 1) {
+                    currentCustMatches = [];
                     suggestions.classList.remove('show');
                     return;
                 }
 
-                const matches = CUSTOMERS.filter(c =>
+                currentCustMatches = CUSTOMERS.filter(c =>
                     c.name.toLowerCase().includes(query) ||
                     c.phone.includes(query)
                 );
 
-                if (matches.length > 0) {
-                    matches.forEach(c => {
+                if (currentCustMatches.length > 0) {
+                    currentCustMatches.forEach((c, idx) => {
                         const div = document.createElement('div');
                         div.className = 'suggestion-item';
+                        div.dataset.index = idx;
                         div.innerHTML = `
                             <div>
                                 <div>${c.name}</div>
@@ -1219,11 +2196,55 @@
                                 ${CURRENCY}${c.current_balance}
                             </div>
                         `;
-                        div.onclick = () => selectCustomer(c);
+                        div.onclick = () => {
+                            selectCustomer(c);
+                            const prodSearch = document.getElementById('product-search');
+                            if (prodSearch) prodSearch.focus();
+                        };
                         suggestions.appendChild(div);
                     });
                     suggestions.classList.add('show');
                 } else {
+                    suggestions.classList.remove('show');
+                }
+            });
+
+            // Keyboard navigation for customer suggestions
+            searchInput.addEventListener('keydown', function (e) {
+                const items = suggestions.querySelectorAll('.suggestion-item');
+
+                if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    if (items.length > 0) {
+                        selectedCustIndex = Math.min(selectedCustIndex + 1, items.length - 1);
+                        updateCustSuggestionSelection(items, selectedCustIndex);
+                    }
+                } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    if (items.length > 0) {
+                        selectedCustIndex = Math.max(selectedCustIndex - 1, -1);
+                        updateCustSuggestionSelection(items, selectedCustIndex);
+                    }
+                } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (selectedCustIndex >= 0 && currentCustMatches[selectedCustIndex]) {
+                        selectCustomer(currentCustMatches[selectedCustIndex]);
+                        const prodSearch = document.getElementById('product-search');
+                        if (prodSearch) prodSearch.focus();
+                    } else if (currentCustMatches.length === 1) {
+                        selectCustomer(currentCustMatches[0]);
+                        const prodSearch = document.getElementById('product-search');
+                        if (prodSearch) prodSearch.focus();
+                    }
+                } else if (e.key === 'Escape') {
+                    suggestions.classList.remove('show');
+                    searchInput.blur();
+                }
+            });
+
+            // Hide suggestions when clicking outside
+            document.addEventListener('click', function (e) {
+                if (!searchInput.contains(e.target) && !suggestions.contains(e.target)) {
                     suggestions.classList.remove('show');
                 }
             });
@@ -1233,7 +2254,8 @@
                 searchInput.value = '';
                 document.getElementById('selected-customer-info').style.display = 'none';
                 this.style.display = 'none';
-                document.getElementById('btn-pay-credit').style.display = 'none';
+                const payCreditBtn = document.getElementById('btn-pay-credit');
+                if (payCreditBtn) payCreditBtn.style.display = 'none';
             });
         }
 
@@ -1263,11 +2285,14 @@
 
             // Enable Credit Button and Payment on Account
             const payCredit = document.getElementById('btn-pay-credit');
-            payCredit.style.display = 'flex';
-            payCredit.disabled = false;
+            if (payCredit) {
+                payCredit.style.display = 'flex';
+                payCredit.disabled = false;
+            }
 
             // Also enable Pay Cash for payment on account (even if cart is empty)
-            document.getElementById('btn-pay-cash').disabled = false;
+            const cashBtn = document.getElementById('btn-pay-cash');
+            if (cashBtn) cashBtn.disabled = false;
 
             // Enable E-Cash button too
             const ecashBtn = document.getElementById('btn-pay-ecash');
@@ -1289,8 +2314,19 @@
             const total = calculateTotal();
 
             document.getElementById('modal-total').textContent = CURRENCY + total.toFixed(2);
-            document.getElementById('amount-received').value = '';
+            const amountInput = document.getElementById('amount-received');
+            amountInput.value = '';
+            amountInput.placeholder = total > 0 ? total.toFixed(2) : '0.00';
+            amountInput.disabled = false;
+            amountInput.readOnly = false;
+            amountInput.classList.remove('bg-light');
+            amountInput.style.pointerEvents = '';
+            amountInput.style.cursor = '';
             document.getElementById('modal-change').textContent = CURRENCY + '0.00';
+            const subhint = document.getElementById('amount-received-subhint');
+            if (subhint) {
+                subhint.innerHTML = 'Press <kbd class="bg-dark text-white px-1">Enter</kbd> to submit (leave blank for exact amount)';
+            }
 
             // UI Toggle based on mode
             const title = document.getElementById('checkout-title');
@@ -1301,6 +2337,8 @@
             if (isPaymentOnAccount) {
                 // Payment on account mode - paying into customer's account
                 title.innerHTML = '<i class="bi bi-wallet me-2"></i>Payment on Account';
+                amountInput.readOnly = false;
+                amountInput.disabled = false;
                 creditInfo.style.display = 'block';
                 amountContainer.style.display = 'block';
                 changeContainer.style.display = 'none';
@@ -1313,6 +2351,8 @@
 
             } else if (mode === 'CREDIT') {
                 title.innerHTML = '<i class="bi bi-credit-card-2-front me-2"></i>Pay on Credit';
+                amountInput.readOnly = false;
+                amountInput.disabled = false;
                 creditInfo.style.display = 'block';
                 amountContainer.style.display = 'none';
                 changeContainer.style.display = 'none';
@@ -1337,8 +2377,28 @@
             } else if (mode === 'MOMO') {
                 title.innerHTML = '<i class="bi bi-phone me-2"></i>Mobile Money Payment';
                 amountContainer.style.display = 'block';
-                changeContainer.style.display = 'block';
                 document.getElementById('btn-complete-sale').disabled = false;
+
+                if (DISALLOW_MANUAL_MOMO && !isPaymentOnAccount) {
+                    amountInput.value = total.toFixed(2);
+                    amountInput.readOnly = true;
+                    amountInput.disabled = true;
+                    amountInput.classList.add('bg-light');
+                    amountInput.style.pointerEvents = 'none';
+                    amountInput.style.cursor = 'not-allowed';
+                    changeContainer.style.display = 'none';
+                    document.getElementById('modal-change').textContent = CURRENCY + '0.00';
+                    if (subhint) {
+                        subhint.innerHTML = '<span class="text-success fw-bold"><i class="bi bi-lock-fill me-1"></i>Exact amount locked for Local MoMo. Press <kbd class="bg-dark text-white px-1">Enter</kbd> to complete sale.</span>';
+                    }
+                } else {
+                    amountInput.readOnly = false;
+                    amountInput.disabled = false;
+                    amountInput.classList.remove('bg-light');
+                    amountInput.style.pointerEvents = '';
+                    amountInput.style.cursor = '';
+                    changeContainer.style.display = 'block';
+                }
 
                 if (selectedCustomer) {
                     creditInfo.style.display = 'block';
@@ -1352,6 +2412,11 @@
             } else {
                 // CASH payment mode
                 title.innerHTML = '<i class="bi bi-cash-coin me-2"></i>Cash Payment';
+                amountInput.readOnly = false;
+                amountInput.disabled = false;
+                amountInput.classList.remove('bg-light');
+                amountInput.style.pointerEvents = '';
+                amountInput.style.cursor = '';
                 amountContainer.style.display = 'block';
                 changeContainer.style.display = 'block';
                 document.getElementById('btn-complete-sale').disabled = false;
@@ -1362,14 +2427,20 @@
                     document.getElementById('credit-current-balance').textContent = CURRENCY + parseFloat(selectedCustomer.current_balance).toFixed(2);
                     document.getElementById('credit-new-balance').textContent = '(Updates with payment)';
                     document.getElementById('credit-limit-warning').innerHTML =
-                        '<span class="text-muted small"><i class="bi bi-info-circle"></i> Pay less: remaining credited. Pay more: reduces balance or stores credit.</span>';
+                        '<span class="text-danger fw-bold small"><i class="bi bi-exclamation-triangle-fill"></i> Warning: Since a customer is selected, any excess cash (change) will be credited to their account. If you just want to give them their change, close this and remove the customer from the sale.</span>';
                 } else {
                     creditInfo.style.display = 'none';
                 }
             }
 
             modal.classList.add('active');
-            if (mode === 'CASH' || mode === 'MOMO' || isPaymentOnAccount) {
+            if (mode === 'MOMO' && DISALLOW_MANUAL_MOMO && !isPaymentOnAccount) {
+                // Focus directly on the Complete Sale button so pressing Enter tenders immediately
+                setTimeout(() => {
+                    const completeBtn = document.getElementById('btn-complete-sale');
+                    if (completeBtn) completeBtn.focus();
+                }, 100);
+            } else if (mode === 'CASH' || mode === 'MOMO' || isPaymentOnAccount) {
                 // Use setTimeout to ensure focus after modal is fully rendered
                 setTimeout(() => {
                     const amountInput = document.getElementById('amount-received');
@@ -1380,7 +2451,7 @@
         }
 
         function openCashCheckout() {
-            openCheckout('CASH');
+            if (checkShiftBeforePayment('CASH')) openCheckout('CASH');
         }
 
         // Search Autocomplete
@@ -1465,6 +2536,15 @@
                         searchInput.value = '';
                         suggestions.classList.remove('show');
                         renderProducts('');
+                    } else if (searchInput.value.trim() === '' && cart.length > 0) {
+                        // Empty search with items in cart: trigger cash payment or invoice
+                        const cashBtn = document.getElementById('btn-pay-cash');
+                        if (cashBtn && !cashBtn.disabled) {
+                            cashBtn.click();
+                        } else {
+                            const invBtn = document.getElementById('btn-create-invoice');
+                            if (invBtn && !invBtn.disabled) invBtn.click();
+                        }
                     }
                 } else if (e.key === 'Escape') {
                     suggestions.classList.remove('show');
@@ -1481,8 +2561,14 @@
 
             // Focus search on any keypress (for barcode scanners)
             document.addEventListener('keydown', function (e) {
+                // Do NOT hijack focus if any modal or dialog is open
+                if (document.querySelector('.checkout-modal.active, .modal.show, .modal.fade.show')) {
+                    return;
+                }
+
                 // Only focus if not already in an input and not a special key
                 if (document.activeElement.tagName !== 'INPUT' &&
+                    document.activeElement.tagName !== 'TEXTAREA' &&
                     !e.ctrlKey && !e.altKey && !e.metaKey &&
                     e.key.length === 1) {
                     searchInput.focus();
@@ -1530,12 +2616,22 @@
                         badgeClass = 'badge-warning';
                     }
                 }
+                // Generate a consistent color based on product name
+                let colorHash = 0;
+                for (let i = 0; i < p.name.length; i++) {
+                    colorHash = p.name.charCodeAt(i) + ((colorHash << 5) - colorHash);
+                }
+                const hue = Math.abs(colorHash) % 360;
+                const initials = p.name.substring(0, 2).toUpperCase();
 
                 return `
                     <div class="product-card" onclick="addToCart(${p.id})">
                         <div class="product-quantity-badge ${badgeClass}">${Math.floor(qty)}</div>
-                        <div class="product-img-wrapper">
-                            ${p.image ? `<img src="${p.image}" class="product-card-img" alt="${p.name}">` : `<div class="product-img-placeholder"><i class="bi bi-image text-muted"></i></div>`}
+                        <div class="product-img-wrapper" ${!p.image ? `style="background: linear-gradient(135deg, hsl(${hue}, 70%, 60%), hsl(${(hue + 40) % 360}, 70%, 50%));"` : ''}>
+                            ${p.image 
+                                ? `<img src="${p.image}" class="product-card-img" alt="${p.name}">` 
+                                : `<div class="product-img-placeholder" style="color: rgba(255,255,255,0.9); font-weight: bold; font-size: 2.5rem; letter-spacing: -1px; text-shadow: 1px 1px 2px rgba(0,0,0,0.2); margin-top: -15px;">${initials}</div>`
+                            }
                             <div class="product-name-overlay">${p.name}</div>
                         </div>
                         <div class="product-card-footer">
@@ -1551,6 +2647,13 @@
             if (!product) return;
 
             const existing = cart.find(item => item.id === productId);
+            const currentQty = existing ? existing.quantity : 0;
+
+            if (!ALLOW_NEGATIVE_STOCK && currentQty + 1 > (product.quantity || 0)) {
+                showPosToast(`⚠ Only ${Math.floor(product.quantity || 0)} in stock. Cannot add more.`, 'warning');
+                return;
+            }
+
             if (existing) {
                 existing.quantity += 1;
             } else {
@@ -1570,6 +2673,14 @@
             const item = cart.find(i => i.id === productId);
             if (!item) return;
 
+            if (delta > 0 && !ALLOW_NEGATIVE_STOCK) {
+                const product = PRODUCTS.find(p => p.id === productId);
+                if (product && item.quantity + delta > (product.quantity || 0)) {
+                    showPosToast(`⚠ Only ${Math.floor(product.quantity || 0)} in stock. Cannot add more.`, 'warning');
+                    return;
+                }
+            }
+
             item.quantity += delta;
             if (item.quantity <= 0) {
                 cart = cart.filter(i => i.id !== productId);
@@ -1581,6 +2692,40 @@
 
         function removeItem(productId) {
             cart = cart.filter(i => i.id !== productId);
+            updateCart();
+            saveCartToStorage();
+        }
+
+        async function promptEditQty(productId, currentQty) {
+            const result = await promptAsync(`<i class="bi bi-pencil-square me-2"></i>Edit Quantity`, `Enter new quantity:`, currentQty, 'number');
+            if (result !== null && result !== '') {
+                const qty = parseFloat(result);
+                if (qty > 0) {
+                    setItemQty(productId, qty);
+                } else if (qty === 0) {
+                    removeItem(productId);
+                }
+            }
+        }
+
+        function setItemQty(productId, qty) {
+            const item = cart.find(i => i.id === productId);
+            if (!item) return;
+
+            if (!ALLOW_NEGATIVE_STOCK) {
+                const product = PRODUCTS.find(p => p.id === productId);
+                if (product && qty > (product.quantity || 0)) {
+                    showPosToast(`⚠ Only ${Math.floor(product.quantity || 0)} in stock. Cannot set to ${qty}.`, 'warning');
+                    qty = product.quantity || 0;
+                }
+            }
+
+            if (qty <= 0) {
+                cart = cart.filter(i => i.id !== productId);
+            } else {
+                item.quantity = qty;
+            }
+
             updateCart();
             saveCartToStorage();
         }
@@ -1607,7 +2752,7 @@
                         </div>
                         <div class="cart-item-qty">
                             <button class="qty-btn" onclick="updateItemQty(${item.id}, -1)">-</button>
-                            <span class="qty-value">${item.quantity}</span>
+                            <span class="qty-value" onclick="promptEditQty(${item.id}, ${item.quantity})" style="cursor: pointer; text-decoration: underline dashed;" title="Click to edit quantity">${item.quantity}</span>
                             <button class="qty-btn" onclick="updateItemQty(${item.id}, 1)">+</button>
                             <span class="cart-item-remove" onclick="removeItem(${item.id})">
                                 <i class="bi bi-x-lg"></i>
@@ -1623,18 +2768,28 @@
 
         function updateTotals() {
             const subtotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-            const total = subtotal - discountAmount;
+            const calculatedDiscount = getCalculatedDiscount();
+            const total = subtotal - calculatedDiscount;
 
             document.getElementById('cart-subtotal').textContent = CURRENCY + subtotal.toFixed(2);
-            document.getElementById('cart-discount').textContent = '-' + CURRENCY + discountAmount.toFixed(2);
+            
+            let discountDisplay = '-' + CURRENCY + calculatedDiscount.toFixed(2);
+            if (discountType === 'percent' && discountValue > 0) {
+                discountDisplay += ` (${discountValue}%)`;
+            }
+            document.getElementById('cart-discount').textContent = discountDisplay;
+            
             document.getElementById('cart-total').textContent = CURRENCY + total.toFixed(2);
 
             const hasItems = cart.length > 0;
-            document.getElementById('btn-pay-cash').disabled = !hasItems;
+            const cashBtn = document.getElementById('btn-pay-cash');
+            if (cashBtn) cashBtn.disabled = !hasItems;
             const ecashBtn = document.getElementById('btn-pay-ecash');
             if (ecashBtn) ecashBtn.disabled = !hasItems;
             const momoBtn = document.getElementById('btn-pay-momo');
             if (momoBtn) momoBtn.disabled = !hasItems;
+            const invoiceBtn = document.getElementById('btn-create-invoice');
+            if (invoiceBtn) invoiceBtn.disabled = !hasItems;
 
             // Update mobile cart badge
             updateMobileCartBadge();
@@ -1642,37 +2797,76 @@
 
         function calculateTotal() {
             const subtotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-            return subtotal - discountAmount;
+            return subtotal - getCalculatedDiscount();
         }
 
         function clearCart() {
             if (!confirm('Clear the cart?')) return;
             cart = [];
-            discountAmount = 0;
+            discountType = 'amount';
+            discountValue = 0;
             updateCart();
             saveCartToStorage();
         }
 
-        function applyDiscount() {
-            const amount = prompt('Enter discount amount:', discountAmount);
-            if (amount !== null) {
-                discountAmount = Math.max(0, parseFloat(amount) || 0);
-                updateTotals();
-                saveCartToStorage();
+        function getCalculatedDiscount() {
+            const subtotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+            let amt = 0;
+            if (discountType === 'percent') {
+                amt = subtotal * (discountValue / 100);
+            } else {
+                amt = discountValue;
             }
+            return Math.min(amt, subtotal);
         }
 
-        function openCashCheckout() {
-            const total = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0) - discountAmount;
-            document.getElementById('modal-total').textContent = CURRENCY + total.toFixed(2);
-            document.getElementById('amount-received').value = '';
-            document.getElementById('modal-change').textContent = CURRENCY + '0.00';
-            document.getElementById('checkout-modal').classList.add('active');
-            document.getElementById('amount-received').focus();
+        function applyDiscount() {
+            document.getElementById('discount-currency-symbol').textContent = CURRENCY;
+            if (discountType === 'percent') {
+                document.getElementById('discount-percent-type').checked = true;
+            } else {
+                document.getElementById('discount-amount-type').checked = true;
+            }
+            document.getElementById('discount-input').value = discountValue > 0 ? discountValue : '';
+            document.getElementById('discount-modal').classList.add('active');
+            setTimeout(() => {
+                document.getElementById('discount-input').focus();
+                document.getElementById('discount-input').select();
+            }, 100);
+        }
+
+        function closeDiscountModal() {
+            document.getElementById('discount-modal').classList.remove('active');
+        }
+
+        function submitDiscount() {
+            const isPercent = document.getElementById('discount-percent-type').checked;
+            const val = parseFloat(document.getElementById('discount-input').value) || 0;
+            
+            discountType = isPercent ? 'percent' : 'amount';
+            discountValue = Math.max(0, val);
+            
+            if (discountType === 'percent' && discountValue > 100) {
+                discountValue = 100;
+            }
+            
+            updateTotals();
+            saveCartToStorage();
+            closeDiscountModal();
         }
 
         function closeCheckoutModal() {
             document.getElementById('checkout-modal').classList.remove('active');
+            const amountInput = document.getElementById('amount-received');
+            amountInput.disabled = false;
+            amountInput.readOnly = false;
+            amountInput.classList.remove('bg-light');
+            amountInput.style.pointerEvents = '';
+            amountInput.style.cursor = '';
+            const subhint = document.getElementById('amount-received-subhint');
+            if (subhint) {
+                subhint.innerHTML = 'Press <kbd class="bg-dark text-white px-1">Enter</kbd> to submit (leave blank for exact amount)';
+            }
         }
 
         // Shift prompt modal functions
@@ -1714,6 +2908,8 @@
 
         // Check shift before allowing payment - called by payment buttons
         function checkShiftBeforePayment(mode) {
+            // Bypass shift check if tenant has waived the requirement
+            if (WAIVE_SHIFT) return true;
             if (!HAS_SHIFT) {
                 openShiftPromptModal(mode);
                 return false;
@@ -1721,40 +2917,433 @@
             return true;
         }
 
-        // Enter key handler for checkout modal
+        // Comprehensive Modal & Global Keyboard Routing
         document.addEventListener('keydown', function (e) {
+            const shortcutsModal = document.getElementById('shortcuts-modal');
             const checkoutModal = document.getElementById('checkout-modal');
             const shiftModal = document.getElementById('shift-prompt-modal');
+            const discountModal = document.getElementById('discount-modal');
+            const invoiceModal = document.getElementById('create-invoice-modal');
+            const invoiceCreatedModal = document.getElementById('invoice-created-modal');
+            const providerModal = document.getElementById('provider-select-modal');
+            const pendingEcashModal = document.getElementById('pending-ecash-modal');
 
-            if (e.key === 'Enter') {
-                // Complete sale if checkout modal is open
-                if (checkoutModal.classList.contains('active')) {
+            const isShortcutsOpen = shortcutsModal && shortcutsModal.classList.contains('active');
+            const isCheckoutOpen = checkoutModal && checkoutModal.classList.contains('active');
+            const isShiftOpen = shiftModal && shiftModal.classList.contains('active');
+            const isDiscountOpen = discountModal && discountModal.classList.contains('active');
+            const isInvoiceOpen = invoiceModal && invoiceModal.classList.contains('active');
+            const isInvoiceCreatedOpen = invoiceCreatedModal && invoiceCreatedModal.classList.contains('active');
+            const isProviderOpen = providerModal && providerModal.classList.contains('active');
+            const isPendingEcashOpen = pendingEcashModal && pendingEcashModal.classList.contains('active');
+            const anyModalOpen = isShortcutsOpen || isCheckoutOpen || isShiftOpen || isDiscountOpen || 
+                                 isInvoiceOpen || isInvoiceCreatedOpen || isProviderOpen || isPendingEcashOpen ||
+                                 document.querySelector('.modal.show, .modal.fade.show');
+
+            // ESCAPE key closes the topmost modal
+            if (e.key === 'Escape') {
+                if (isShortcutsOpen) { closeShortcutsHelpModal(); e.preventDefault(); return; }
+                if (isDiscountOpen) { closeDiscountModal(); e.preventDefault(); return; }
+                if (isInvoiceOpen) { closeCreateInvoiceModal(); e.preventDefault(); return; }
+                if (isInvoiceCreatedOpen) { closeInvoiceCreatedModal(); e.preventDefault(); return; }
+                if (isProviderOpen) { closeProviderSelectModal(); e.preventDefault(); return; }
+                if (isPendingEcashOpen) { closePendingEcashModal(); e.preventDefault(); return; }
+                if (isCheckoutOpen) { closeCheckoutModal(); e.preventDefault(); return; }
+                if (isShiftOpen) { closeShiftPromptModal(); e.preventDefault(); return; }
+                
+                const bsBundleModal = document.getElementById('posBundlesModal');
+                if (bsBundleModal && bsBundleModal.classList.contains('show')) {
+                    const inst = bootstrap.Modal.getInstance(bsBundleModal);
+                    if (inst) inst.hide();
                     e.preventDefault();
-                    document.getElementById('btn-complete-sale').click();
+                    return;
                 }
-                // Default action (Open Shift) if shift prompt is open
-                if (shiftModal.classList.contains('active')) {
+                return;
+            }
+
+            // ENTER key submits/confirms in active modal
+            if (e.key === 'Enter') {
+                if (isInvoiceCreatedOpen) {
+                    e.preventDefault();
+                    closeInvoiceCreatedModal();
+                    return;
+                }
+                if (isShiftOpen) {
                     e.preventDefault();
                     openShiftAndReturn();
+                    return;
+                }
+                if (isCheckoutOpen) {
+                    e.preventDefault();
+                    const amountInput = document.getElementById('amount-received');
+                    if (amountInput && !amountInput.value.trim()) {
+                        const total = calculateTotal();
+                        if (total > 0 && (paymentMode === 'CASH' || paymentMode === 'MOMO')) {
+                            amountInput.value = total.toFixed(2);
+                            updateChange();
+                        }
+                    }
+                    const completeBtn = document.getElementById('btn-complete-sale');
+                    if (completeBtn && !completeBtn.disabled) completeBtn.click();
+                    return;
+                }
+                if (isDiscountOpen) {
+                    e.preventDefault();
+                    submitDiscount();
+                    return;
+                }
+                if (isInvoiceOpen) {
+                    // Only auto-submit if focus is not on customer name (which advances to phone)
+                    if (document.activeElement !== document.getElementById('invoice-customer-name')) {
+                        e.preventDefault();
+                        saveInvoice();
+                    }
+                    return;
                 }
             }
-            // Escape key to close modals
-            if (e.key === 'Escape') {
-                if (checkoutModal.classList.contains('active')) {
-                    closeCheckoutModal();
+
+            // In provider select modal, digits 1-9 select provider
+            if (isProviderOpen && e.key >= '1' && e.key <= '9') {
+                const idx = parseInt(e.key) - 1;
+                const buttons = document.querySelectorAll('#provider-list-container button');
+                if (buttons[idx]) {
+                    e.preventDefault();
+                    buttons[idx].click();
+                    return;
                 }
-                if (shiftModal.classList.contains('active')) {
-                    closeShiftPromptModal();
+            }
+
+            // If any modal is open, do NOT trigger background function keys/shortcuts
+            if (anyModalOpen) return;
+
+            // Global Function Keys & POS Shortcuts (when no modal is open)
+            if (e.key === 'F1') {
+                e.preventDefault();
+                const prodSearch = document.getElementById('product-search');
+                if (prodSearch) {
+                    prodSearch.focus();
+                    prodSearch.select();
                 }
+            } else if (e.key === 'F2') {
+                e.preventDefault();
+                const cashBtn = document.getElementById('btn-pay-cash');
+                if (cashBtn && !cashBtn.disabled) {
+                    cashBtn.click();
+                } else {
+                    const invBtn = document.getElementById('btn-create-invoice');
+                    if (invBtn && !invBtn.disabled) invBtn.click();
+                }
+            } else if (e.key === 'F3') {
+                e.preventDefault();
+                const momoBtn = document.getElementById('btn-pay-momo');
+                if (momoBtn && !momoBtn.disabled) momoBtn.click();
+            } else if (e.key === 'F4') {
+                e.preventDefault();
+                const ecashBtn = document.getElementById('btn-pay-ecash');
+                if (ecashBtn && !ecashBtn.disabled) ecashBtn.click();
+            } else if (e.key === 'F6') {
+                e.preventDefault();
+                const custSearch = document.getElementById('customer-search');
+                if (custSearch) {
+                    custSearch.focus();
+                    custSearch.select();
+                }
+            } else if (e.key === 'F7') {
+                e.preventDefault();
+                const discBtn = document.getElementById('btn-discount');
+                if (discBtn && !discBtn.disabled) discBtn.click();
+            } else if (e.key === 'F8') {
+                e.preventDefault();
+                const invBtn = document.getElementById('btn-create-invoice');
+                if (invBtn && !invBtn.disabled) invBtn.click();
+            } else if (e.key === 'F9') {
+                e.preventDefault();
+                const clearBtn = document.getElementById('btn-clear-cart');
+                if (clearBtn && !clearBtn.disabled && cart.length > 0) clearBtn.click();
+            } else if (e.key === '?' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+                e.preventDefault();
+                openShortcutsHelpModal();
             }
         });
-        // E-Cash Payment via Paystack
+        function closeProviderSelectModal() {
+            document.getElementById('provider-select-modal').classList.remove('active');
+        }
+
+        function showProviderSelectModal(proceedToCheckout = false) {
+            const container = document.getElementById('provider-list-container');
+            container.innerHTML = '';
+            
+            const preferredId = localStorage.getItem('preferred_ecash_provider');
+            
+            AVAILABLE_PROVIDERS.forEach(provider => {
+                const btn = document.createElement('button');
+                btn.className = 'btn btn-outline-light text-start py-3';
+                btn.innerHTML = `
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <div class="fw-bold fs-5">${provider.name}</div>
+                            <div class="small text-muted">${provider.provider}</div>
+                        </div>
+                        ${preferredId == provider.id ? '<i class="bi bi-check-circle-fill text-success fs-4"></i>' : '<i class="bi bi-chevron-right"></i>'}
+                    </div>
+                `;
+                btn.onclick = () => {
+                    localStorage.setItem('preferred_ecash_provider', provider.id);
+                    closeProviderSelectModal();
+                    if (proceedToCheckout) {
+                        proceedWithECashCheckout(provider);
+                    } else {
+                        showPosToast(`Default E-Cash provider set to ${provider.name}`, 'success');
+                    }
+                };
+                container.appendChild(btn);
+            });
+
+            document.getElementById('provider-select-modal').classList.add('active');
+        }
+
+        // ── Active E-Cash Session State & Live Polling ─────────────
+        let currentECashSession = {
+            reference: null,
+            saleId: null,
+            isPaymentOnAccount: false,
+            customerId: null,
+            total: 0,
+            providerId: null,
+            providerName: '',
+            token: '',
+            phone: '',
+            authorizationUrl: '',
+            checkoutType: '',
+            pollingTimer: null,
+            popupWindow: null,
+            pollCount: 0
+        };
+
+        function startECashPolling() {
+            stopECashPolling();
+            currentECashSession.pollCount = 0;
+            currentECashSession.pollingTimer = setInterval(async () => {
+                if (!currentECashSession.reference) {
+                    stopECashPolling();
+                    return;
+                }
+                currentECashSession.pollCount++;
+                const ticker = document.getElementById('ecash-ticker-msg');
+                if (ticker) {
+                    ticker.textContent = `Checking payment confirmation... (${currentECashSession.pollCount * 3}s)`;
+                }
+
+                try {
+                    const verified = await verifyECashPayment(
+                        currentECashSession.reference,
+                        currentECashSession.saleId,
+                        currentECashSession.isPaymentOnAccount,
+                        currentECashSession.customerId,
+                        currentECashSession.total,
+                        currentECashSession.providerId,
+                        currentECashSession.token,
+                        true // isBackgroundPoll = true
+                    );
+                    if (verified) {
+                        stopECashPolling();
+                    }
+                } catch (e) {
+                    console.warn('E-Cash poll error:', e);
+                }
+            }, 3200);
+        }
+
+        function stopECashPolling() {
+            if (currentECashSession.pollingTimer) {
+                clearInterval(currentECashSession.pollingTimer);
+                currentECashSession.pollingTimer = null;
+            }
+        }
+
+        function closeECashActiveModal() {
+            stopECashPolling();
+            const modal = document.getElementById('ecash-active-modal');
+            if (modal) modal.classList.remove('active');
+            if (currentECashSession.popupWindow && !currentECashSession.popupWindow.closed) {
+                try { currentECashSession.popupWindow.close(); } catch (e) {}
+            }
+            const iframe = document.getElementById('ecash-iframe');
+            if (iframe) iframe.src = 'about:blank';
+        }
+
+        function openECashActiveModal() {
+            const modal = document.getElementById('ecash-active-modal');
+            const titleEl = document.getElementById('ecash-modal-title');
+            const subtitleEl = document.getElementById('ecash-modal-subtitle');
+            const amountEl = document.getElementById('ecash-modal-amount');
+            const phoneEl = document.getElementById('ecash-phone-display');
+            const refEl = document.getElementById('ecash-ref-display');
+            const bodyEl = document.getElementById('ecash-modal-body');
+            const popoutBtn = document.getElementById('btn-ecash-popout');
+            const tickerEl = document.getElementById('ecash-ticker-msg');
+
+            titleEl.textContent = `${currentECashSession.providerName} Payment`;
+            subtitleEl.textContent = currentECashSession.checkoutType === 'ussd' ? 'USSD Prompt Sent' : 'Complete Payment';
+            amountEl.textContent = `${CURRENCY}${parseFloat(currentECashSession.total).toFixed(2)}`;
+            phoneEl.textContent = currentECashSession.phone || 'N/A';
+            refEl.textContent = `REF: ${currentECashSession.reference}`;
+            tickerEl.textContent = 'Awaiting customer payment confirmation...';
+
+            if (currentECashSession.checkoutType === 'redirect') {
+                popoutBtn.style.display = 'inline-block';
+                bodyEl.innerHTML = `
+                    <div style="position:relative; width:100%; height:460px; background:#fff;">
+                        <div id="ecash-iframe-loader" style="position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; background:#ffffff; color:#333; z-index:1;">
+                            <div class="spinner-border text-primary mb-2" role="status"></div>
+                            <div class="fw-semibold">Loading payment portal...</div>
+                            <div class="text-muted small mt-1">If page fails to load, click "Pop Out" above.</div>
+                        </div>
+                        <iframe id="ecash-iframe" src="${currentECashSession.authorizationUrl}" style="width:100%; height:100%; border:0;" allow="payment" onload="const l=document.getElementById('ecash-iframe-loader'); if(l) l.style.display='none';"></iframe>
+                    </div>
+                `;
+            } else if (currentECashSession.checkoutType === 'ussd') {
+                popoutBtn.style.display = 'none';
+                bodyEl.innerHTML = `
+                    <div class="p-4 text-center d-flex flex-column align-items-center justify-content-center" style="min-height:380px; color:var(--pos-text); background: var(--pos-bg-dialog);">
+                        <div class="mb-3" style="width:76px; height:76px; border-radius:50%; background:rgba(37,99,235,0.15); display:flex; align-items:center; justify-content:center; color:#3b82f6; font-size:2.4rem;">
+                            <i class="bi bi-phone-vibrate"></i>
+                        </div>
+                        <h4 class="fw-bold mb-1" style="color:var(--pos-text);">Approval Prompt Sent</h4>
+                        <div class="badge bg-primary fs-6 font-monospace mb-3 px-3 py-2">${currentECashSession.phone}</div>
+                        <p class="text-muted small mb-3" style="max-width:340px;">
+                            A Mobile Money prompt has been sent directly to the customer's device. Ask them to confirm and authorize with their PIN.
+                        </p>
+                        <div class="alert alert-info py-2 px-3 small d-inline-flex align-items-center mb-0">
+                            <i class="bi bi-info-circle me-2"></i> This screen will automatically complete once payment is received.
+                        </div>
+                    </div>
+                `;
+            }
+
+            modal.classList.add('active');
+            startECashPolling();
+        }
+
+        function popOutECashWindow() {
+            if (!currentECashSession.authorizationUrl) return;
+            const w = 480;
+            const h = 720;
+            const left = Math.max(0, window.screen.width - w - 30);
+            const top = 50;
+            
+            if (currentECashSession.popupWindow && !currentECashSession.popupWindow.closed) {
+                currentECashSession.popupWindow.focus();
+            } else {
+                currentECashSession.popupWindow = window.open(
+                    currentECashSession.authorizationUrl,
+                    'ECashPaymentPopup',
+                    `width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes,status=no`
+                );
+            }
+
+            const bodyEl = document.getElementById('ecash-modal-body');
+            if (bodyEl) {
+                bodyEl.innerHTML = `
+                    <div class="p-4 text-center d-flex flex-column align-items-center justify-content-center" style="min-height:380px; color:var(--pos-text); background: var(--pos-bg-dialog);">
+                        <div class="mb-3" style="width:72px; height:72px; border-radius:50%; background:rgba(14,165,233,0.15); display:flex; align-items:center; justify-content:center; color:#0ea5e9; font-size:2.2rem;">
+                            <i class="bi bi-window-stack"></i>
+                        </div>
+                        <h5 class="fw-bold mb-1">Window Open Beside POS</h5>
+                        <p class="text-muted small mb-3" style="max-width:320px;">
+                            Payment page is loaded in a compact side window so you can monitor the POS in the background.
+                        </p>
+                        <button class="btn btn-sm btn-outline-primary" onclick="if(currentECashSession.popupWindow && !currentECashSession.popupWindow.closed) currentECashSession.popupWindow.focus();">
+                            <i class="bi bi-box-arrow-in-up-right me-1"></i>Focus Payment Window
+                        </button>
+                    </div>
+                `;
+            }
+        }
+
+        function copyECashPhone() {
+            if (!currentECashSession.phone) return;
+            navigator.clipboard.writeText(currentECashSession.phone).then(() => {
+                const btn = document.getElementById('btn-ecash-copy-phone');
+                if (btn) {
+                    const orig = btn.innerHTML;
+                    btn.innerHTML = '<i class="bi bi-check2 text-success me-1"></i>Copied!';
+                    setTimeout(() => { btn.innerHTML = orig; }, 2000);
+                }
+                showPosToast('Phone number copied to clipboard', 'success', 2000);
+            }).catch(() => {
+                showPosToast('Could not copy phone number', 'warning', 2000);
+            });
+        }
+
+        async function triggerManualVerification() {
+            const btn = document.getElementById('btn-ecash-manual-verify');
+            if (btn) {
+                btn.innerHTML = '<i class="bi bi-arrow-repeat spin me-1"></i>Checking...';
+                btn.disabled = true;
+            }
+            await verifyECashPayment(
+                currentECashSession.reference,
+                currentECashSession.saleId,
+                currentECashSession.isPaymentOnAccount,
+                currentECashSession.customerId,
+                currentECashSession.total,
+                currentECashSession.providerId,
+                currentECashSession.token,
+                false // not background poll, show custom error if not yet complete
+            );
+            if (btn) {
+                btn.innerHTML = '<i class="bi bi-arrow-repeat me-1"></i>Verify Now';
+                btn.disabled = false;
+            }
+        }
+
+        async function cancelECashPayment() {
+            const confirmed = await showPosConfirm(
+                'Cancel E-Cash Payment?',
+                'Are you sure you want to stop waiting? If the customer completes the payment later, you can still verify it under Pending Digital Payments.',
+                'Yes, Exit',
+                'Keep Waiting',
+                'warning'
+            );
+            if (confirmed) {
+                closeECashActiveModal();
+                fetchPendingEcashSales();
+            }
+        }
+
         async function openECashCheckout() {
+            if (AVAILABLE_PROVIDERS.length === 0) {
+                await showPosAlert('No E-Cash Providers', 'No e-cash payment providers are configured for this shop.', 'warning');
+                return;
+            }
+
+            if (AVAILABLE_PROVIDERS.length === 1) {
+                // Only one provider, proceed directly
+                proceedWithECashCheckout(AVAILABLE_PROVIDERS[0]);
+                return;
+            }
+
+            // Check if preferred provider is saved in localStorage
+            const preferredId = localStorage.getItem('preferred_ecash_provider');
+            if (preferredId) {
+                const provider = AVAILABLE_PROVIDERS.find(p => p.id == preferredId);
+                if (provider) {
+                    proceedWithECashCheckout(provider);
+                    return;
+                }
+            }
+
+            // Multiple providers and no preference, show selection modal
+            showProviderSelectModal(true);
+        }
+
+        async function proceedWithECashCheckout(provider) {
             // Check for payment on account (customer selected with empty cart)
             const isPaymentOnAccount = cart.length === 0 && selectedCustomer;
 
             if (cart.length === 0 && !selectedCustomer) {
-                alert('Cart is empty! Select a customer for payment on account.');
+                await showPosAlert('Cart is Empty', 'Cart is empty! Select a customer for payment on account.', 'warning');
                 return;
             }
 
@@ -1762,30 +3351,45 @@
 
             if (isPaymentOnAccount) {
                 // Payment on account - ask for amount
-                const amountStr = prompt(
-                    `E-Cash Payment on Account for ${selectedCustomer.name}\n` +
-                    `Current Balance: ${CURRENCY}${selectedCustomer.current_balance}\n\n` +
-                    'Enter payment amount:'
+                const amountStr = await promptAsync(
+                    `<i class="bi bi-wallet me-2"></i>Payment on Account`,
+                    `<b>${selectedCustomer.name}</b><br>Current Balance: ${CURRENCY}${selectedCustomer.current_balance}<br><br>Enter payment amount:`,
+                    '', 'number'
                 );
                 if (!amountStr) return;  // User cancelled
 
                 total = parseFloat(amountStr);
                 if (isNaN(total) || total <= 0) {
-                    alert('Please enter a valid payment amount.');
+                    await showPosAlert('Invalid Amount', 'Please enter a valid payment amount.', 'warning');
                     return;
                 }
             } else {
                 // Normal cart sale
-                total = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0) - discountAmount;
+                total = calculateTotal();
             }
 
             if (total <= 0) {
-                alert('Invalid total amount for payment.');
+                await showPosAlert('Invalid Total', 'Invalid total amount for payment.', 'warning');
                 return;
+            }
+
+            let phone = '';
+            if (selectedCustomer && selectedCustomer.phone) {
+                phone = selectedCustomer.phone;
+            }
+            if (!phone && ['paystack', 'appsnmobile', 'expresspay', 'nalopay'].includes(provider.provider.toLowerCase())) {
+                phone = await promptAsync(`<i class="bi bi-phone me-2"></i>Phone Number`, `Please enter customer's Mobile Money phone number for ${provider.name}:`, '', 'tel');
+                if (!phone) {
+                    await showPosAlert('Phone Required', 'Customer phone number is required for Mobile Money / E-Cash.', 'warning');
+                    return;
+                }
             }
 
             // First, create a pending sale to get reference
             try {
+                // Show loading indicator
+                showPosToast('Initializing payment...', 'warning', 10000);
+
                 const response = await fetch('{% url "sales:initialize_ecash_payment" %}', {
                     method: 'POST',
                     headers: {
@@ -1798,58 +3402,148 @@
                             quantity: item.quantity,
                             unit_price: item.price
                         })),
-                        discount_amount: discountAmount,
+                        discount_amount: getCalculatedDiscount(),
                         customer_id: selectedCustomer ? selectedCustomer.id : null,
                         total: total,
-                        is_payment_on_account: isPaymentOnAccount
+                        is_payment_on_account: isPaymentOnAccount,
+                        provider_config_id: provider.id,
+                        phone: phone
                     })
                 });
 
                 const data = await response.json();
 
+                // Clear initialization toast
+                document.querySelectorAll('.pos-toast').forEach(t => t.remove());
+
                 if (!data.success) {
-                    alert(data.error || 'Failed to initialize payment.');
+                    await showPosAlert('Initialization Error', data.error || 'Failed to initialize payment.', 'error');
                     return;
                 }
 
-                // Open Paystack popup
-                const handler = PaystackPop.setup({
-                    key: data.paystack_public_key,
-                    email: data.customer_email || 'customer@example.com',
-                    amount: Math.round(total * 100), // Convert to pesewas
-                    currency: 'GHS',
-                    ref: data.reference,
-                    metadata: {
-                        tenant_id: data.tenant_id,
-                        sale_id: data.sale_id,
-                        custom_fields: [
-                            {
-                                display_name: "Sale Number",
-                                variable_name: "sale_number",
-                                value: data.sale_number
-                            }
-                        ]
-                    },
-                    callback: function (response) {
-                        // Payment successful - verify and complete
-                        verifyECashPayment(response.reference, data.sale_id, data.is_payment_on_account, data.customer_id, total);
-                    },
-                    onClose: function () {
-                        // User closed popup without completing
-                        console.log('Payment popup closed');
-                    }
-                });
+                // Setup current active session
+                currentECashSession = {
+                    reference: data.reference,
+                    saleId: data.sale_id,
+                    isPaymentOnAccount: data.is_payment_on_account,
+                    customerId: data.customer_id,
+                    total: total,
+                    providerId: provider.id,
+                    providerName: data.provider || provider.name,
+                    token: data.token || '',
+                    phone: data.phone || phone,
+                    authorizationUrl: data.authorization_url || '',
+                    checkoutType: data.checkout_type,
+                    pollingTimer: null,
+                    popupWindow: null,
+                    pollCount: 0
+                };
 
-                handler.openIframe();
+                // Handle different checkout flows based on provider type
+                if (data.checkout_type === 'inline' && data.public_key) {
+                    // Open Paystack inline popup with Mobile Money channels prioritized and prefilled
+                    const handler = PaystackPop.setup({
+                        key: data.public_key,
+                        email: data.customer_email || `walkin_${Math.random().toString(36).substring(2, 10)}@example.com`,
+                        phone: data.phone || phone,
+                        amount: Math.round(total * 100), // Convert to pesewas
+                        currency: 'GHS',
+                        ref: data.reference,
+                        channels: ['mobile_money', 'card'],
+                        mobile_money: {
+                            phone: data.phone || phone,
+                            provider: data.paystack_provider || 'mtn'
+                        },
+                        metadata: {
+                            device_type: "pos_terminal",
+                            is_pos_checkout: "true",
+                            tenant_id: data.tenant_id,
+                            sale_id: data.sale_id,
+                            phone: data.phone || phone,
+                            custom_fields: [
+                                {
+                                    display_name: "Sale Number",
+                                    variable_name: "sale_number",
+                                    value: data.sale_number
+                                },
+                                {
+                                    display_name: "Phone Number",
+                                    variable_name: "phone",
+                                    value: data.phone || phone
+                                },
+                                {
+                                    display_name: "Network",
+                                    variable_name: "network",
+                                    value: data.network || 'MTN'
+                                }
+                            ]
+                        },
+                        callback: function (response) {
+                            // Payment successful callback from Paystack inline
+                            verifyECashPayment(response.reference, data.sale_id, data.is_payment_on_account, data.customer_id, total, provider.id, '', false);
+                        },
+                        onClose: function () {
+                            console.log('Payment popup closed');
+                        }
+                    });
+
+                    handler.openIframe();
+                    // Background polling ticker starts as well
+                    startECashPolling();
+                } 
+                else if (data.checkout_type === 'redirect' && data.authorization_url) {
+                    // Open in-app modal with iframe & compact window popout option
+                    openECashActiveModal();
+                }
+                else if (data.checkout_type === 'ussd') {
+                    // Open in-app modal with USSD approval card & live ticker
+                    openECashActiveModal();
+                }
+                else {
+                    await showPosAlert('Configuration Notice', 'Unknown checkout type or missing checkout URL.', 'warning');
+                }
 
             } catch (error) {
+                document.querySelectorAll('.pos-toast').forEach(t => t.remove());
                 console.error('E-Cash error:', error);
-                alert('Failed to initialize e-cash payment. Please try again.');
+                await showPosAlert('Error', 'Failed to initialize e-cash payment. Please try again.', 'error');
             }
         }
 
+        // Add a modal to verify payment manually if it's redirect or ussd
+        function showVerifyModal(reference, saleId, isPaymentOnAccount, customerId, total, providerId, token) {
+            currentECashSession.reference = reference;
+            currentECashSession.saleId = saleId;
+            currentECashSession.isPaymentOnAccount = isPaymentOnAccount;
+            currentECashSession.customerId = customerId;
+            currentECashSession.total = total;
+            currentECashSession.providerId = providerId;
+            currentECashSession.token = token;
+            openECashActiveModal();
+        }
+
+        function closeVerifyModal() {
+            closeECashActiveModal();
+        }
+
+        window.manualVerify = function(reference, saleId, isPaymentOnAccount, customerId, total, providerId, token) {
+            const btn = event.currentTarget;
+            if (btn) {
+                btn.innerHTML = '<i class="bi bi-arrow-repeat spin me-1"></i>Verifying...';
+                btn.disabled = true;
+            }
+            
+            verifyECashPayment(reference, saleId, isPaymentOnAccount, customerId, total, providerId, token, false)
+                .finally(() => {
+                    if (btn) {
+                        btn.innerHTML = 'Verify';
+                        btn.disabled = false;
+                    }
+                });
+        };
+
         // Verify and complete e-cash payment
-        async function verifyECashPayment(reference, saleId, isPaymentOnAccount = false, customerId = null, amount = 0) {
+        async function verifyECashPayment(reference, saleId, isPaymentOnAccount = false, customerId = null, amount = 0, providerId = null, token = '', isBackgroundPoll = false) {
             try {
                 const response = await fetch('{% url "sales:verify_ecash_payment" %}', {
                     method: 'POST',
@@ -1862,16 +3556,20 @@
                         sale_id: saleId,
                         is_payment_on_account: isPaymentOnAccount,
                         customer_id: customerId,
-                        amount: amount
+                        amount: amount,
+                        provider_config_id: providerId,
+                        token: token
                     })
                 });
 
                 const data = await response.json();
 
                 if (data.success) {
+                    closeECashActiveModal();
                     // Reset cart
                     cart = [];
-                    discountAmount = 0;
+                    discountType = 'amount';
+                    discountValue = 0;
                     selectedCustomer = null;
                     updateCart();
                     saveCartToStorage();
@@ -1882,10 +3580,11 @@
                     document.getElementById('selected-customer-info').style.display = 'none';
                     document.getElementById('btn-pay-credit').style.display = 'none';
 
-                    alert('E-Cash payment successful!');
+                    // Custom success modal instead of browser native alert!
+                    await showPosAlert('Payment Confirmed!', 'E-Cash payment received and verified successfully!', 'success');
 
                     // Open appropriate receipt
-                    {% if shop_settings.receipt_printer_type != 'NO_PRINT' %}
+                    {% if shop_settings.auto_print_receipts and shop_settings.receipt_printer_type != 'NO_PRINT' %}
                     if (data.is_payment_on_account && data.transaction_id) {
                         // Payment on account receipt
                         window.open(`/customers/payment/${data.transaction_id}/receipt/`, '_blank');
@@ -1894,18 +3593,137 @@
                         window.open(`/sales/${data.sale_id}/receipt/`, '_blank');
                     }
                     {% endif %}
+                    return true;
                 } else {
-                    alert(data.error || 'Payment verification failed. Please contact support.');
+                    if (!isBackgroundPoll) {
+                        await showPosAlert('Verification Notice', data.error || 'Payment not yet confirmed. Please ensure customer completed approval.', 'warning');
+                    }
+                    return false;
                 }
             } catch (error) {
                 console.error('Verification error:', error);
-                alert('Failed to verify payment. Please check your transaction history.');
+                if (!isBackgroundPoll) {
+                    await showPosAlert('Verification Error', 'Failed to verify payment status. Please check your transaction history.', 'error');
+                }
+                return false;
+            } finally {
+                // Refresh pending sales list in case it changed
+                fetchPendingEcashSales();
             }
         }
 
+        // Pending E-Cash Sales Logic
+        async function fetchPendingEcashSales() {
+            if (!HAS_SHIFT && !WAIVE_SHIFT) return;
+            try {
+                const response = await fetch('{% url "sales:api_pending_ecash_sales" %}');
+                const data = await response.json();
+                
+                const btn = document.getElementById('btn-pending-ecash');
+                const badge = document.getElementById('pending-ecash-badge');
+                
+                if (data.success && data.sales && data.sales.length > 0) {
+                    btn.style.display = 'inline-block';
+                    badge.textContent = data.sales.length;
+                    
+                    // Render list if modal is open
+                    const listContainer = document.getElementById('pending-ecash-list');
+                    if (listContainer) {
+                        listContainer.innerHTML = data.sales.map(s => `
+                            <div class="card mb-2"
+                                style="background: var(--pos-bg-elevated); border: 1px solid var(--pos-border);">
+                                <div class="card-body p-2 d-flex justify-content-between align-items-center">
+                                    <div>
+                                        <div class="fw-bold">${s.sale_number || 'Payment on Account'}</div>
+                                        <div class="small text-muted">${s.customer_name} • ${s.created_at}</div>
+                                        <div class="small text-warning font-monospace">${s.reference}</div>
+                                    </div>
+                                    <div class="text-end">
+                                        <div class="fw-bold text-success mb-1">${CURRENCY}${s.total}</div>
+                                        <div class="d-flex gap-1 justify-content-end">
+                                            <button class="btn btn-sm btn-outline-danger" onclick="voidPendingSale(${s.id || 'null'})" title="Cancel/Void Sale">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                            <button class="btn btn-sm btn-outline-warning" onclick="manualVerify('${s.reference}', ${s.id || 'null'}, ${!s.sale_number}, null, ${s.total}, null, '')">
+                                                Verify
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        `).join('');
+                    }
+                } else {
+                    btn.style.display = 'none';
+                    const listContainer = document.getElementById('pending-ecash-list');
+                    if (listContainer) {
+                        listContainer.innerHTML = '<div class="text-center text-muted py-4">No pending digital payments.</div>';
+                    }
+                }
+            } catch (e) {
+                console.error("Failed to fetch pending ECASH sales", e);
+            }
+        }
+
+        async function voidPendingSale(saleId) {
+            if (!saleId) return;
+            const confirmed = await showPosConfirm("Void Pending Sale?", "Are you sure you want to cancel and void this pending digital payment?", "Yes, Void", "Cancel", "danger");
+            if (!confirmed) return;
+            
+            try {
+                const formData = new FormData();
+                formData.append('reason', 'Payment failed or cancelled via POS');
+                
+                const response = await fetch(`/sales/api/${saleId}/void/`, {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRFToken': CSRF_TOKEN
+                    },
+                    body: formData
+                });
+                
+                const data = await response.json();
+                if (data.success) {
+                    showPosToast('Sale voided successfully.', 'success');
+                    fetchPendingEcashSales();
+                } else {
+                    await showPosAlert('Void Failed', data.error || 'Failed to void sale.', 'error');
+                }
+            } catch (e) {
+                console.error(e);
+                await showPosAlert('Error', 'Error voiding sale.', 'error');
+            }
+        }
+
+        function showPendingEcashModal() {
+            fetchPendingEcashSales();
+            document.getElementById('pending-ecash-modal').classList.add('active');
+        }
+
+        function closePendingEcashModal() {
+            document.getElementById('pending-ecash-modal').classList.remove('active');
+        }
+
         function updateChange() {
-            const total = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0) - discountAmount;
-            const received = parseFloat(document.getElementById('amount-received').value) || 0;
+            const total = calculateTotal();
+            const isPaymentOnAccount = cart.length === 0 && selectedCustomer;
+            const amountInput = document.getElementById('amount-received');
+
+            if (paymentMode === 'MOMO' && DISALLOW_MANUAL_MOMO && !isPaymentOnAccount) {
+                amountInput.value = total.toFixed(2);
+                document.getElementById('modal-change').textContent = CURRENCY + '0.00';
+                if (selectedCustomer) {
+                    const currentBalance = parseFloat(selectedCustomer.current_balance);
+                    const newBalanceEl = document.getElementById('credit-new-balance');
+                    if (newBalanceEl) {
+                        newBalanceEl.textContent = CURRENCY + currentBalance.toFixed(2);
+                        newBalanceEl.className = currentBalance > 0 ? 'text-danger' : 'text-success';
+                    }
+                }
+                return;
+            }
+
+            const received = parseFloat(amountInput.value) || 0;
             const change = Math.max(0, received - total);
             document.getElementById('modal-change').textContent = CURRENCY + change.toFixed(2);
 
@@ -1933,12 +3751,34 @@
         }
 
         async function completeSale() {
+            const btn = document.getElementById('btn-complete-sale');
+            if (!btn || btn.disabled) return;
+
             // Allow if cart has items OR payment on account (customer selected with empty cart)
             const isPaymentOnAccount = cart.length === 0 && selectedCustomer;
             if (cart.length === 0 && !isPaymentOnAccount) return;
 
-            const received = parseFloat(document.getElementById('amount-received').value) || 0;
+            const amountInput = document.getElementById('amount-received');
             const total = calculateTotal();
+            let received = parseFloat(amountInput.value);
+
+            // If Local Momo with manual entry disallowed, always force exact total
+            if (paymentMode === 'MOMO' && DISALLOW_MANUAL_MOMO && !isPaymentOnAccount) {
+                received = total;
+                amountInput.value = total.toFixed(2);
+                updateChange();
+            }
+
+            // If empty in CASH or MOMO mode (and not payment on account), default to total (exact tendered)
+            if (isNaN(received) || amountInput.value.trim() === '') {
+                if (paymentMode === 'CASH' || paymentMode === 'MOMO') {
+                    received = total;
+                    amountInput.value = total.toFixed(2);
+                    updateChange();
+                } else {
+                    received = 0;
+                }
+            }
 
             // For CASH without customer, require full payment
             if (paymentMode === 'CASH' && received < total && !selectedCustomer) {
@@ -1952,7 +3792,6 @@
                 return;
             }
 
-            const btn = document.getElementById('btn-complete-sale');
             const originalText = btn.innerHTML;
             btn.disabled = true;
             btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Processing...';
@@ -1960,13 +3799,14 @@
             const saleData = {
                 items: cart.map(item => ({
                     product_id: item.id,
+                    product_name: item.name,
                     quantity: item.quantity,
                     unit_price: item.price,
                     batch_id: item.batch_id || null
                 })),
                 amount_paid: received,
                 payment_method: paymentMode,
-                discount_amount: discountAmount,
+                discount_amount: getCalculatedDiscount(),
                 customer_id: selectedCustomer ? selectedCustomer.id : null,
                 is_payment_on_account: isPaymentOnAccount
             };
@@ -1978,7 +3818,8 @@
                 if (result.success) {
                     // Reset cart data
                     cart = [];
-                    discountAmount = 0;
+                    discountType = 'amount';
+                    discountValue = 0;
                     selectedCustomer = null;
                     updateCart();
                     saveCartToStorage();
@@ -1993,11 +3834,35 @@
 
                     if (result.mode === 'offline') {
                         // Sale was queued offline
-                        alert('✓ Sale saved offline! It will sync automatically when you\'re back online.');
+                        // 1. Immediately deduct local in-memory stock & save to storage
+                        if (saleData && saleData.items) {
+                            saleData.items.forEach(item => {
+                                const prod = PRODUCTS.find(p => p.id === item.product_id);
+                                if (prod && typeof prod.stock === 'number') {
+                                    prod.stock = Math.max(0, prod.stock - item.quantity);
+                                }
+                            });
+                            try {
+                                localStorage.setItem('pos_cached_products', JSON.stringify(PRODUCTS));
+                            } catch (e) {}
+                            renderProducts();
+                        }
+
+                        // 2. Show notification
+                        showPosToast('✓ Sale recorded offline (queued for auto-sync)', 'success', 4000);
+
+                        // 3. Print / prompt offline receipt
+                        {% if shop_settings.auto_print_receipts and shop_settings.receipt_printer_type != 'NO_PRINT' %}
+                        printOfflineReceipt(saleData, result.client_sale_id);
+                        {% else %}
+                        if (confirm('Sale saved offline. Would you like to print an offline receipt?')) {
+                            printOfflineReceipt(saleData, result.client_sale_id);
+                        }
+                        {% endif %}
                     } else {
                         // Sale completed online
                         // Open receipt for printing
-                        {% if shop_settings.receipt_printer_type != 'NO_PRINT' %}
+                        {% if shop_settings.auto_print_receipts and shop_settings.receipt_printer_type != 'NO_PRINT' %}
                         if (isPaymentOnAccount && result.transaction_id) {
                             window.open(`/customers/payment/${result.transaction_id}/receipt/`, '_blank');
                         } else if (result.sale_id) {
@@ -2020,7 +3885,7 @@
             }
         }
         function saveCartToStorage() {
-            localStorage.setItem('pos_cart', JSON.stringify({ cart, discountAmount }));
+            localStorage.setItem('pos_cart', JSON.stringify({ cart, discountType, discountValue }));
         }
 
         function loadCartFromStorage() {
@@ -2029,20 +3894,474 @@
                 if (saved) {
                     const data = JSON.parse(saved);
                     cart = data.cart || [];
-                    discountAmount = data.discountAmount || 0;
+                    
+                    discountType = data.discountType || 'amount';
+                    if (data.discountValue !== undefined) {
+                        discountValue = data.discountValue;
+                    } else if (data.discountAmount !== undefined) {
+                        discountValue = data.discountAmount;
+                        discountType = 'amount';
+                    } else {
+                        discountValue = 0;
+                    }
+                    
                     updateCart();
                 }
             } catch (e) { }
         }
+
+        // ── Create Invoice Functions ────────────────────────────────
+        const createInvoiceBtn = document.getElementById('btn-create-invoice');
+        if (createInvoiceBtn) {
+            createInvoiceBtn.addEventListener('click', openCreateInvoiceModal);
+        }
+
+        function openCreateInvoiceModal() {
+            if (cart.length === 0) return;
+            
+            if (selectedCustomer) {
+                document.getElementById('invoice-customer-name').value = selectedCustomer.name || '';
+                document.getElementById('invoice-customer-phone').value = selectedCustomer.phone || '';
+            } else {
+                document.getElementById('invoice-customer-name').value = '';
+                document.getElementById('invoice-customer-phone').value = '';
+            }
+            
+            document.getElementById('invoice-error').style.display = 'none';
+            document.getElementById('create-invoice-modal').classList.add('active');
+            setTimeout(() => document.getElementById('invoice-customer-name').focus(), 100);
+        }
+
+        function closeCreateInvoiceModal() {
+            document.getElementById('create-invoice-modal').classList.remove('active');
+        }
+
+        function closeInvoiceCreatedModal() {
+            document.getElementById('invoice-created-modal').classList.remove('active');
+            // Clear cart silently without the confirm() prompt
+            cart = [];
+            discountType = 'amount';
+            discountValue = 0;
+            selectedCustomer = null;
+            document.getElementById('customer-search').value = '';
+            document.getElementById('btn-clear-customer').style.display = 'none';
+            document.getElementById('selected-customer-info').style.display = 'none';
+            updateCart();
+            saveCartToStorage();
+            const prodSearch = document.getElementById('product-search');
+            if (prodSearch) prodSearch.focus();
+        }
+
+        async function saveInvoice() {
+            const name = document.getElementById('invoice-customer-name').value.trim();
+            const phone = document.getElementById('invoice-customer-phone').value.trim();
+            const errBox = document.getElementById('invoice-error');
+
+            if (!name) {
+                errBox.textContent = 'Customer name is required.';
+                errBox.style.display = 'block';
+                return;
+            }
+            if (!phone) {
+                errBox.textContent = 'Phone number is required.';
+                errBox.style.display = 'block';
+                return;
+            }
+
+            errBox.style.display = 'none';
+            const btn = document.getElementById('btn-save-invoice');
+            btn.disabled = true;
+            btn.innerHTML = '<i class="bi bi-hourglass-split me-1"></i>Saving...';
+
+            const total = calculateTotal();
+
+            const payload = {
+                cart: cart.map(i => ({ product_id: i.id, quantity: i.quantity, unit_price: i.price })),
+                total: total.toFixed(2),
+                discount: getCalculatedDiscount().toFixed(2),
+                payment_method: 'PENDING_INVOICE',
+                customer_name: name,
+                customer_phone: phone,
+                customer_id: selectedCustomer ? selectedCustomer.id : null,
+            };
+
+            try {
+                const res = await fetch(CHECKOUT_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': CSRF_TOKEN,
+                    },
+                    body: JSON.stringify(payload),
+                });
+                const result = await res.json();
+                if (result.success || result.sale_number) {
+                    closeCreateInvoiceModal();
+                    // Show confirmation popup
+                    document.getElementById('invoice-code-display').textContent = result.sale_number || result.id;
+                    document.getElementById('invoice-customer-display').textContent = `${name} · ${phone}`;
+                    document.getElementById('invoice-total-display').textContent = `Total: ${CURRENCY}${parseFloat(total).toFixed(2)}`;
+                    document.getElementById('invoice-created-modal').classList.add('active');
+                } else {
+                    errBox.textContent = result.error || 'Failed to create invoice. Please try again.';
+                    errBox.style.display = 'block';
+                }
+            } catch (err) {
+                errBox.textContent = 'Network error. Please try again.';
+                errBox.style.display = 'block';
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="bi bi-save me-1"></i>Save Invoice';
+            }
+        }
+
+        // Shortcuts Modal Helper Functions
+        function openShortcutsHelpModal() {
+            const modal = document.getElementById('shortcuts-modal');
+            if (modal) modal.classList.add('active');
+        }
+
+        function closeShortcutsHelpModal() {
+            const modal = document.getElementById('shortcuts-modal');
+            if (modal) modal.classList.remove('active');
+        }
     </script>
 
+    <!-- Product Bundles Modal -->
+    <div class="modal fade" id="posBundlesModal" tabindex="-1" aria-labelledby="posBundlesModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="posBundlesModalLabel">
+                        <i class="bi bi-boxes text-warning me-2"></i>Product Bundles
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="text-muted small">Click any bundle to populate your cart with its items. You can then edit quantities or remove items before selling or printing.</p>
+                    <div class="row g-3" id="bundles-grid">
+                        <!-- Bundles loaded dynamically -->
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script>
-        // Register Service Worker for PWA install & offline caching
+        function renderPosBundles() {
+            const grid = document.getElementById('bundles-grid');
+            const badge = document.getElementById('bundle-count-badge');
+            if (badge) badge.textContent = (typeof BUNDLES !== 'undefined' && BUNDLES) ? BUNDLES.length : 0;
+
+            if (!grid) return;
+
+            if (typeof BUNDLES === 'undefined' || !BUNDLES || BUNDLES.length === 0) {
+                grid.innerHTML = `
+                    <div class="col-12 text-center py-4 text-muted">
+                        <i class="bi bi-boxes display-4 d-block mb-2 text-warning"></i>
+                        <p class="mb-1 fw-bold">No Product Bundles Available</p>
+                        <small>Shop Managers can create bundles under <strong>Inventory > Product Bundles</strong>.</small>
+                    </div>
+                `;
+                return;
+            }
+
+            grid.innerHTML = BUNDLES.map(b => {
+                const totalEstimatedPrice = (b.items || []).reduce((sum, item) => {
+                    const product = PRODUCTS.find(p => p.id === item.product_id);
+                    const price = product ? parseFloat(product.price) : parseFloat(item.default_price || 0);
+                    return sum + (price * parseFloat(item.quantity || 1));
+                }, 0);
+
+                const itemsHtml = (b.items || []).map(item => `
+                    <span class="badge bg-secondary me-1 mb-1 fs-6">
+                        ${item.quantity}x ${item.product_name}
+                    </span>
+                `).join('');
+
+                return `
+                    <div class="col-md-6">
+                        <div class="card h-100"
+                            style="background: var(--pos-bg-soft); border: 1px solid var(--pos-border);">
+                            <div class="card-body d-flex flex-column justify-content-between p-3">
+                                <div>
+                                    <div class="d-flex justify-content-between align-items-start mb-2">
+                                        <h6 class="fw-bold mb-0 text-warning fs-5">${b.name}</h6>
+                                        <span class="badge bg-primary fs-6">${CURRENCY}${totalEstimatedPrice.toFixed(2)}</span>
+                                    </div>
+                                    ${b.description ? `<p class="small text-muted mb-2">${b.description}</p>` : ''}
+                                    <div class="mb-3">${itemsHtml}</div>
+                                </div>
+                                <button type="button" class="btn btn-warning w-100 fw-bold mt-2" onclick="addBundleToCart(${b.id})">
+                                    <i class="bi bi-cart-plus me-1"></i>Add Bundle to Cart
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function openBundlesModal() {
+            renderPosBundles();
+            const modalEl = document.getElementById('posBundlesModal');
+            if (modalEl) {
+                const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+                modal.show();
+            }
+        }
+
+        function addBundleToCart(bundleId) {
+            const bundle = BUNDLES.find(b => b.id === bundleId);
+            if (!bundle || !bundle.items || bundle.items.length === 0) {
+                showPosToast('Bundle contains no items', 'warning');
+                return;
+            }
+
+            let addedCount = 0;
+            let skippedCount = 0;
+
+            bundle.items.forEach(bItem => {
+                const product = PRODUCTS.find(p => p.id === bItem.product_id);
+                if (!product) return;
+
+                const qtyToAdd = parseFloat(bItem.quantity) || 1;
+                const existing = cart.find(item => item.id === product.id);
+                const currentQty = existing ? existing.quantity : 0;
+
+                if (!ALLOW_NEGATIVE_STOCK && currentQty + qtyToAdd > (product.quantity || 0)) {
+                    skippedCount++;
+                    return;
+                }
+
+                if (existing) {
+                    existing.quantity += qtyToAdd;
+                } else {
+                    cart.push({
+                        id: product.id,
+                        name: product.name,
+                        price: parseFloat(product.price),
+                        quantity: qtyToAdd
+                    });
+                }
+                addedCount++;
+            });
+
+            if (addedCount > 0) {
+                updateCart();
+                saveCartToStorage();
+                if (skippedCount > 0) {
+                    showPosToast(`Added bundle "${bundle.name}" (${addedCount} items added, ${skippedCount} skipped due to stock limits)`, 'warning');
+                } else {
+                    showPosToast(`Added bundle "${bundle.name}" to cart!`, 'success');
+                }
+                const modalEl = document.getElementById('posBundlesModal');
+                if (modalEl) {
+                    const modal = bootstrap.Modal.getInstance(modalEl);
+                    if (modal) modal.hide();
+                }
+            } else {
+                showPosToast(`Could not add bundle items (insufficient stock)`, 'error');
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', function() {
+            const badge = document.getElementById('bundle-count-badge');
+            if (badge && typeof BUNDLES !== 'undefined') {
+                badge.textContent = BUNDLES.length;
+            }
+        });
+    </script>
+
+
+    <script>
+        // --- Helper: Escape HTML for safe printing ---
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        // --- Offline Receipt Printing Function ---
+        function printOfflineReceipt(saleData, clientSaleId) {
+            const shopName = "{{ shop.name|escapejs }}";
+            const attendantName = "{{ user.get_full_name|default:user.email|escapejs }}";
+            const currency = CURRENCY || '$';
+            const shortId = (clientSaleId || '').substring(0, 8).toUpperCase();
+            const dateStr = new Date().toLocaleString();
+
+            let itemsHtml = '';
+            let subtotal = 0;
+            (saleData.items || []).forEach(item => {
+                const lineTotal = item.quantity * item.unit_price;
+                subtotal += lineTotal;
+                itemsHtml += `
+                    <tr>
+                        <td style="padding: 4px 0; font-size: 12px;">${escapeHtml(item.product_name || 'Item')}</td>
+                        <td style="padding: 4px 0; text-align: center; font-size: 12px;">${item.quantity}</td>
+                        <td style="padding: 4px 0; text-align: right; font-size: 12px;">${currency}${Number(item.unit_price).toFixed(2)}</td>
+                        <td style="padding: 4px 0; text-align: right; font-size: 12px;">${currency}${lineTotal.toFixed(2)}</td>
+                    </tr>
+                `;
+            });
+
+            const discount = Number(saleData.discount_amount || 0);
+            const total = Math.max(0, subtotal - discount);
+            const paid = Number(saleData.amount_paid || total);
+            const change = Math.max(0, paid - total);
+
+            const receiptHtml = `
+                <!DOCTYPE html>
+                <html>
+                <head>
+                    <title>Offline Receipt - ${shortId}</title>
+                    <style>
+                        @page { size: auto; margin: 4mm; }
+                        body { font-family: 'Courier New', monospace; width: 280px; margin: 0 auto; padding: 10px; color: #000; }
+                        .center { text-align: center; }
+                        .bold { font-weight: bold; }
+                        .divider { border-top: 1px dashed #000; margin: 8px 0; }
+                        .badge { border: 1px solid #000; padding: 2px 6px; font-size: 10px; display: inline-block; margin-top: 4px; }
+                        table { width: 100%; border-collapse: collapse; }
+                    </style>
+                </head>
+                <body>
+                    <div class="center">
+                        <h3 style="margin: 0;">${shopName}</h3>
+                        <div class="badge">OFFLINE RECEIPT</div>
+                        <div style="font-size: 11px; margin-top: 4px;">Ref: OFF-${shortId}</div>
+                        <div style="font-size: 10px;">${dateStr}</div>
+                        <div style="font-size: 10px;">Attendant: ${attendantName}</div>
+                    </div>
+                    <div class="divider"></div>
+                    <table>
+                        <thead>
+                            <tr style="border-bottom: 1px solid #000; font-size: 11px;">
+                                <th style="text-align: left;">Item</th>
+                                <th style="text-align: center;">Qty</th>
+                                <th style="text-align: right;">Price</th>
+                                <th style="text-align: right;">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${itemsHtml}
+                        </tbody>
+                    </table>
+                    <div class="divider"></div>
+                    <table>
+                        <tr style="font-size: 11px;">
+                            <td>Subtotal:</td>
+                            <td style="text-align: right;">${currency}${subtotal.toFixed(2)}</td>
+                        </tr>
+                        ${discount > 0 ? `<tr style="font-size: 11px;"><td>Discount:</td><td style="text-align: right;">-${currency}${discount.toFixed(2)}</td></tr>` : ''}
+                        <tr style="font-size: 13px; font-weight: bold;">
+                            <td>Total:</td>
+                            <td style="text-align: right;">${currency}${total.toFixed(2)}</td>
+                        </tr>
+                        <tr style="font-size: 11px;">
+                            <td>Paid (${saleData.payment_method || 'CASH'}):</td>
+                            <td style="text-align: right;">${currency}${paid.toFixed(2)}</td>
+                        </tr>
+                        <tr style="font-size: 11px;">
+                            <td>Change:</td>
+                            <td style="text-align: right;">${currency}${change.toFixed(2)}</td>
+                        </tr>
+                    </table>
+                    <div class="divider"></div>
+                    <div class="center" style="font-size: 10px;">
+                        *** STORED OFFLINE ***<br>
+                        This transaction will sync when back online.<br>
+                        Thank you for your business!
+                    </div>
+                    <script>
+                        window.onload = function() {
+                            window.print();
+                            setTimeout(function() { window.close(); }, 750);
+                        };
+                    <\/script>
+                </body>
+                </html>
+            `;
+
+            const printWin = window.open('', '_blank', 'width=360,height=580');
+            if (printWin) {
+                printWin.document.open();
+                printWin.document.write(receiptHtml);
+                printWin.document.close();
+            } else {
+                showPosToast('Pop-up blocked: Enable pop-ups to print receipts.', 'warning');
+            }
+        }
+
+        // --- Register Service Worker for PWA install & offline caching ---
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
                 navigator.serviceWorker.register('/serviceworker.js', { scope: '/' })
-                    .then(reg => console.log('[PWA] Service worker registered, scope:', reg.scope))
+                    .then(reg => {
+                        console.log('[PWA] Service worker registered, scope:', reg.scope);
+
+                        // Warm the cache with the current fully loaded POS HTML page
+                        if (navigator.serviceWorker.controller) {
+                            navigator.serviceWorker.controller.postMessage({
+                                type: 'CACHE_CURRENT_PAGE',
+                                url: window.location.href,
+                                html: document.documentElement.outerHTML
+                            });
+                        }
+
+                        // Check for service worker updates
+                        reg.onupdatefound = () => {
+                            const installing = reg.installing;
+                            if (installing) {
+                                installing.onstatechange = () => {
+                                    if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+                                        showPosToast('POS updated in background! Refresh whenever ready.', 'info', 5000);
+                                    }
+                                };
+                            }
+                        };
+                    })
                     .catch(err => console.warn('[PWA] Service worker registration failed:', err));
+            });
+        }
+
+        // --- PWA Installation Handling for Laptops & Tablets ---
+        let deferredPrompt = null;
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredPrompt = e;
+            const installBtn = document.getElementById('btn-pwa-install');
+            if (installBtn) {
+                installBtn.style.display = 'inline-flex';
+            }
+        });
+
+        window.addEventListener('appinstalled', () => {
+            deferredPrompt = null;
+            const installBtn = document.getElementById('btn-pwa-install');
+            if (installBtn) {
+                installBtn.style.display = 'none';
+            }
+            showPosToast('Hendaxis POS app installed successfully!', 'success');
+        });
+
+        function triggerPwaInstall() {
+            if (!deferredPrompt) return;
+            deferredPrompt.prompt();
+            deferredPrompt.userChoice.then((choiceResult) => {
+                if (choiceResult.outcome === 'accepted') {
+                    console.log('[PWA] User accepted install prompt');
+                }
+                deferredPrompt = null;
+                const installBtn = document.getElementById('btn-pwa-install');
+                if (installBtn) installBtn.style.display = 'none';
             });
         }
     </script>

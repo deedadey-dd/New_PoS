@@ -1,6 +1,48 @@
 {% extends 'base.html' %}
+{% load static %}
 
-{% block title %}Help & Documentation{% endblock %}
+{% block title %}Help & Documentation - HendAxis POS{% endblock %}
+
+{% block extra_head %}
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-7S8QMJ7SVX"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-7S8QMJ7SVX');
+</script>
+
+<!-- SEO Meta Tags -->
+<meta name="description"
+    content="Get help and documentation for HendAxis POS. Learn how to manage inventory, process sales, handle stock transfers, and configure your retail point of sale system. Call/WhatsApp: +233538127939">
+<meta name="keywords"
+    content="HendAxis POS help, POS documentation, point of sale guide, POS system tutorial, retail software help">
+<meta name="author" content="HendAxis">
+<meta name="robots" content="index, follow">
+
+<!-- Canonical URL -->
+<link rel="canonical" href="https://pos.hendaxis.com/help/">
+
+<!-- Open Graph / Facebook -->
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://pos.hendaxis.com/help/">
+<meta property="og:site_name" content="HendAxis POS">
+<meta property="og:title" content="Help & Documentation - HendAxis POS">
+<meta property="og:description"
+    content="Get help and documentation for HendAxis POS. Learn how to manage inventory, process sales, and configure your retail point of sale system. Call/WhatsApp: +233538127939">
+<meta property="og:image" content="https://pos.hendaxis.com{% static 'images/og-image.png' %}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="en_GH">
+
+<!-- Twitter Card -->
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Help & Documentation - HendAxis POS">
+<meta name="twitter:description"
+    content="Get help and documentation for HendAxis POS. Learn how to manage inventory, process sales, and configure your retail point of sale system. Call/WhatsApp: +233538127939">
+<meta name="twitter:image" content="https://pos.hendaxis.com{% static 'images/og-image.png' %}">
+{% endblock %}
 
 {% block content %}
 <div class="container-fluid py-4">
@@ -89,6 +131,46 @@
                 </div>
             </a>
         </div>
+        <div class="col-md-3 mb-3">
+            <a href="#dispatch" class="card shadow-sm text-decoration-none h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-truck fs-1 mb-2" style="color: #198754;"></i>
+                    <h5 class="text-dark">Dispatch</h5>
+                </div>
+            </a>
+        </div>
+        <div class="col-md-3 mb-3">
+            <a href="#sale-statuses" class="card shadow-sm text-decoration-none h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-tag-fill fs-1 mb-2 text-primary"></i>
+                    <h5 class="text-dark">Sale Statuses</h5>
+                </div>
+            </a>
+        </div>
+        <div class="col-md-3 mb-3">
+            <a href="#refunds" class="card shadow-sm text-decoration-none h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-arrow-counterclockwise fs-1 mb-2 text-danger"></i>
+                    <h5 class="text-dark">Refunds &amp; Halt</h5>
+                </div>
+            </a>
+        </div>
+        <div class="col-md-3 mb-3">
+            <a href="#discounts" class="card shadow-sm text-decoration-none h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-percent fs-1 mb-2" style="color: #7c3aed;"></i>
+                    <h5 class="text-dark">Discounts</h5>
+                </div>
+            </a>
+        </div>
+        <div class="col-md-3 mb-3">
+            <a href="#bundles" class="card shadow-sm text-decoration-none h-100">
+                <div class="card-body text-center">
+                    <i class="bi bi-boxes fs-1 mb-2 text-warning"></i>
+                    <h5 class="text-dark">Product Bundles</h5>
+                </div>
+            </a>
+        </div>
     </div>
 
     <!-- Getting Started -->
@@ -128,9 +210,17 @@
                         <li>Manage shop inventory and pricing</li>
                         <li>Receive stock transfers</li>
                         <li>Create stock requests</li>
-                        <li>Submit cash transfers</li>
+                        <li>Submit cash transfers to accountant</li>
+                        <li>Confirm cash deposits from attendants</li>
+                        <li>Dispatch completed invoices (Cashier Workflow)</li>
+                        {% elif role_name == 'SHOP_CASHIER' %}
+                        <li>Search and retrieve pending invoices by code</li>
+                        <li>Accept payment (Cash, MoMo, E-Cash) for invoices</li>
+                        <li>View daily sales summary and cash on hand</li>
+                        <li>Transfer collected cash to accountant or bank</li>
                         {% elif role_name == 'SHOP_ATTENDANT' %}
                         <li>Process sales using Point of Sale</li>
+                        <li>Create pending invoices for customers (Cashier Workflow)</li>
                         <li>View product information</li>
                         {% elif role_name == 'STORES_MANAGER' %}
                         <li>Manage store inventory</li>
@@ -213,7 +303,10 @@
                             </ol>
                             <div class="alert alert-warning mb-0">
                                 <i class="bi bi-exclamation-triangle me-2"></i>
-                                You must open a shift before making any sales!
+                                A shift is normally required before making sales. If your organisation
+                                has <strong>Waive Shift Requirement</strong> enabled, you can sell
+                                without opening a shift — cash from those sales will appear in your
+                                <strong>Cash on Hand</strong> balance until you manually transfer it.
                             </div>
                         </div>
                     </div>
@@ -233,6 +326,12 @@
                                 <li><strong>Search for products</strong> using the search bar</li>
                                 <li><strong>Click products</strong> to add them to the cart</li>
                                 <li>Adjust <strong>quantities</strong> using +/- buttons</li>
+                                <li><strong>Apply discounts</strong> (if enabled):
+                                    <ul>
+                                        <li>Click the <strong>Discount</strong> button</li>
+                                        <li>Choose either a <strong>Percentage (%)</strong> or <strong>Flat Amount</strong> discount</li>
+                                    </ul>
+                                </li>
                                 <li>Click <strong>Checkout</strong> when ready</li>
                                 <li>Enter <strong>amount received</strong> from customer</li>
                                 <li>Select <strong>payment method</strong>:
@@ -258,7 +357,7 @@
                     </h2>
                     <div id="shopSettingsDoc" class="accordion-collapse collapse" data-bs-parent="#posAccordion">
                         <div class="accordion-body">
-                            <p>Shop Managers can configure their specific stationery and receipt preferences:</p>
+                            <p>Shop Managers can configure their specific stationery, receipt preferences, and POS catalog display rules:</p>
                             <ol>
                                 <li>Navigate to <strong>Shop Settings</strong> in the sidebar</li>
                                 <li>Select your <strong>Receipt Printer Type</strong>:
@@ -271,8 +370,66 @@
                                     </ul>
                                 </li>
                                 <li>Update <strong>Receipt Header/Footer</strong> text</li>
+                                <li>Toggle <strong>Include Customer Name & Phone Number on Receipts</strong> (shows/hides customer contact info on all receipt copies)</li>
+                                <li><strong>POS Display & Inventory Settings:</strong>
+                                    <ul>
+                                        <li><strong>Hide Zero-Stock Products in POS:</strong> When enabled, products with zero sellable stock are filtered out from the POS search and product grid so attendants only see available items.</li>
+                                        <li><strong>Show Items If Physical Stock Exists (Ignore Undispatched Quantity):</strong> In Strict Sales Workflow, sold items wait in <em>Pending Dispatch</em> before leaving the shop. This setting defines how "sellable stock" is measured:
+                                            <ul class="mt-1">
+                                                <li><strong>OFF (Committed-Reserve Model — For Unique / Bespoke Goods):</strong> Sellable Stock = <code>Physical Stock − Pending Dispatch</code>. Once all on-hand units are committed to paid orders, the product disappears from POS and further invoices cannot be created. Ideal for furniture, electronics, artwork, or one-of-a-kind items where stock cannot be swapped.</li>
+                                                <li><strong>ON (Physical-Floor Model — For Replaceable / Fast-Moving Goods):</strong> Sellable Stock = <code>Physical Stock</code>. Attendants can continue selling and creating invoices as long as physical units remain on the shelf, even if <code>Physical Stock − Pending Dispatch</code> is zero or negative. Incoming replenishment stock fulfills pending dispatches later.</li>
+                                            </ul>
+                                        </li>
+                                    </ul>
+                                </li>
                                 <li>Click <strong>Save Settings</strong></li>
                             </ol>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Cashier Workflow -->
+                <div class="accordion-item">
+                    <h2 class="accordion-header">
+                        <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse"
+                            data-bs-target="#cashierWorkflow">
+                            <i class="bi bi-diagram-3 me-2"></i>Cashier Workflow &amp; Strict Sales Cycle
+                        </button>
+                    </h2>
+                    <div id="cashierWorkflow" class="accordion-collapse collapse" data-bs-parent="#posAccordion">
+                        <div class="accordion-body">
+                            <div class="alert alert-info py-2 mb-3 small">
+                                <i class="bi bi-info-circle me-1"></i>
+                                This feature is only visible when your organisation has <strong>Cashier Workflow</strong>
+                                enabled in Settings. It separates the sales cycle into 3 distinct roles:
+                                <strong>Attendant → Cashier → Manager</strong>.
+                            </div>
+                            <h6>Attendant: Create a Pending Invoice</h6>
+                            <ol>
+                                <li>Add items to the cart as usual. (Stock validation immediately verifies available inventory based on your shop's display settings).</li>
+                                <li>Click <strong>Create Invoice</strong> (purple button)</li>
+                                <li>Enter the customer's <strong>Name</strong> and <strong>Phone</strong></li>
+                                <li>Click <strong>Save Invoice</strong></li>
+                                <li>A pop-up shows the <strong>Invoice Code</strong> — relay this to the cashier</li>
+                                <li>The cart is automatically cleared</li>
+                            </ol>
+                            <h6 class="mt-3">Cashier: Receive Payment</h6>
+                            <ol>
+                                <li>Go to the <strong>Cashier Dashboard</strong></li>
+                                <li>Search for the invoice by code or customer name</li>
+                                <li>Select payment method (Cash, MoMo, E-Cash, or Credit) and complete the payment</li>
+                                <li>The sale status changes to <code>PENDING_DISPATCH</code> (Strict Workflow)</li>
+                            </ol>
+                            <h6 class="mt-3">Shop Manager: Dispatch Goods</h6>
+                            <ol>
+                                <li>Go to the <strong>Manager Dashboard → Pending Dispatch</strong> (or <strong>Sales History</strong>)</li>
+                                <li>Review items to release: choose <strong>Full Dispatch</strong> or <strong>Partial Dispatch</strong></li>
+                                <li>Confirm the customer has received their goods</li>
+                            </ol>
+                            <div class="alert alert-warning py-2 mb-0 small">
+                                <i class="bi bi-shield-lock me-1"></i>
+                                <strong>Physical Dispatch Guard:</strong> When global <em>Allow Negative Stock</em> is disabled, the system prevents managers from dispatching more items than currently exist physically in stock. If stock was sold to walk-in customers under the Physical-Floor model, the manager must wait for replenishment stock (transfers or batch creation) before completing the remaining dispatch.
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -294,9 +451,17 @@
                                 <li>Review the expected vs. actual comparison</li>
                                 <li>Click <strong>Close Shift</strong></li>
                             </ol>
-                            <div class="alert alert-info mb-0">
+                            <div class="alert alert-info mb-2">
                                 <i class="bi bi-info-circle me-2"></i>
                                 Any difference between expected and counted cash will be recorded for review.
+                            </div>
+                            <div class="alert alert-success mb-0">
+                                <i class="bi bi-cash me-2"></i>
+                                <strong>After closing:</strong>
+                                <ul class="mb-0">
+                                    <li><strong>Attendants</strong> — a pending cash transfer is sent to the Shop Manager for confirmation. Your Cash on Hand resets to zero.</li>
+                                    <li><strong>Shop Managers</strong> — the shift cash is added directly to your Cash on Hand balance. No transfer is created.</li>
+                                </ul>
                             </div>
                         </div>
                     </div>
@@ -313,7 +478,7 @@
         <div class="card-body">
             <div class="row">
                 <div class="col-md-6">
-                    <h5><i class="bi bi-boxes me-2"></i>Products</h5>
+                    <h5><i class="bi bi-boxes me-2"></i>Products &amp; Location Scoping</h5>
                     <p>Products are the items you sell. Each product has:</p>
                     <ul>
                         <li><strong>SKU</strong> - Unique identifier code</li>
@@ -321,6 +486,9 @@
                         <li><strong>Category</strong> - Grouping for organization</li>
                         <li><strong>Default Price</strong> - Standard selling price</li>
                         <li><strong>Reorder Level</strong> - Low stock warning threshold</li>
+                        <li><strong>Bulk Deletion & Archiving</strong> - Select multiple products with checkboxes and delete via popup modal. If a product cannot be hard-deleted due to historical sales or ledger entries, click <strong>Deactivate / Archive Instead</strong> to archive it safely (<code>is_active = False</code>).</li>
+                        <li><strong>Pending Dispatch Tracking:</strong> On the Product Detail page (<code>/inventory/products/&lt;id&gt;/</code>), see the exact count of units sold awaiting pickup/dispatch.</li>
+                        <li><strong>Role-Based Location Scoping:</strong> Shop Managers are strictly restricted to their assigned shop on product detail pages (viewing only their own branch's batches, stock movements, and pending dispatches). HQ roles (Admins, Stores Managers, Accountants, Auditors) can switch between any shop or view all locations combined.</li>
                     </ul>
                 </div>
                 <div class="col-md-6">
@@ -329,8 +497,9 @@
                     <ul>
                         <li><strong>Batch Number</strong> - Lot identifier</li>
                         <li><strong>Unit Cost</strong> - Cost per item (for profit tracking)</li>
-                        <li><strong>Expiry Date</strong> - For perishables</li>
+                        <li><strong>Expiry Date</strong> - For perishables (Warnings show when expiring within 30 days)</li>
                         <li><strong>Location</strong> - Where the batch is stored</li>
+                        <li><strong>Edit History</strong> - Track changes made to batch details (e.g. status or expiry updates)</li>
                     </ul>
                 </div>
             </div>
@@ -357,6 +526,10 @@
                             </div>
                         </div>
                     </div>
+                    <div class="alert alert-info py-2 mt-2 mb-0 small">
+                        <i class="bi bi-bell me-1"></i>
+                        <strong>Auditor &amp; Accountant Alerts:</strong> Stock adjustments automatically post notifications and bulletin board notices to Accountants and Auditors to ensure inventory variances are immediately tracked and reviewed.
+                    </div>
                 </div>
             </div>
 
@@ -364,6 +537,40 @@
                 <h6><i class="bi bi-tags me-2"></i>Shop Pricing</h6>
                 <p class="mb-0">Each shop can have different prices for products. Go to <strong>Inventory → Shop
                         Pricing</strong> to set location-specific prices.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Product Bundles -->
+    <div class="card shadow-sm mb-4" id="bundles">
+        <div class="card-header bg-warning text-dark">
+            <h4 class="mb-0"><i class="bi bi-boxes me-2"></i>Product Bundles</h4>
+        </div>
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-6">
+                    <h5><i class="bi bi-plus-circle me-2"></i>Creating Product Bundles</h5>
+                    <p>Shop Managers can create bundles of products often bought together:</p>
+                    <ol>
+                        <li>Go to <strong>Inventory → Product Bundles</strong></li>
+                        <li>Click <strong>Create Bundle</strong></li>
+                        <li>Enter the <strong>Bundle Name</strong> (e.g. <em>School Starter Pack</em>) and description</li>
+                        <li>Click <strong>+ Add Another Product</strong> to add as many products and quantities as needed</li>
+                        <li>Real-time warnings will alert you if a product is selected more than once</li>
+                        <li>Click <strong>Save Product Bundle</strong></li>
+                    </ol>
+                </div>
+                <div class="col-md-6">
+                    <h5><i class="bi bi-cart-plus me-2"></i>Using Bundles at POS</h5>
+                    <p>Shop Attendants and Managers can quickly populate the POS cart using bundles:</p>
+                    <ol>
+                        <li>In POS, click the <strong>📦 Product Bundles</strong> button on the category filter bar</li>
+                        <li>A popup modal displays available active bundles with item lists and price previews</li>
+                        <li>Click <strong>Add Bundle to Cart</strong></li>
+                        <li>All items and quantities in the bundle are added to the active cart instantly</li>
+                        <li>You can edit quantities, remove items, print quotes, or sell as normal</li>
+                    </ol>
+                </div>
             </div>
         </div>
     </div>
@@ -546,7 +753,13 @@
                 <h6><i class="bi bi-funnel me-2"></i>Filtering &amp; Navigation</h6>
                 <ul class="mb-0 small">
                     <li>Use <strong>date range</strong>, <strong>shop</strong>, and <strong>attendant</strong> filters to find specific transfers</li>
-                    <li>The <strong>cash on hand badge</strong> (green, top navbar) shows your current cash balance</li>
+                    <li>The <strong>Cash on Hand badge</strong> (green, top navbar) shows your current cash balance:
+                        <ul>
+                            <li><strong>Attendant with open shift</strong> — opening cash + cash sales in that shift</li>
+                            <li><strong>Attendant (shiftless sales)</strong> — accumulated cash from sales made outside a shift, until manually transferred</li>
+                            <li><strong>Shop Manager</strong> — confirmed transfers received + own shift/shiftless cash − transfers sent out</li>
+                        </ul>
+                    </li>
                     <li>The <strong>pending transfers badge</strong> (red, pulsing) shows unconfirmed transfers waiting for action</li>
                     <li>Cash Transfers is found under <strong>Financial</strong> in the sidebar for Accountants, Auditors, and Admins</li>
                 </ul>
@@ -601,7 +814,7 @@
                                 <li><strong>Product Lifecycle</strong> &mdash; entry to exit</li>
                                 <li><strong>User Activity Logs</strong> &mdash; track staff actions and devices</li>
                                 <li><strong>P&L Reports</strong> &mdash; by Product, Location, Manager</li>
-                                <li><strong>Inventory Movements</strong></li>
+                                <li><strong>Inventory Movements</strong> &mdash; Track all stock movements and click batch numbers to view detailed batch history in a modal</li>
                             </ul>
                             <p class="small text-muted mt-2 mb-0">Available to: Auditor, Accountant, Admin</p>
                         </div>
@@ -747,6 +960,219 @@
         </div>
     </div>
 
+    <!-- Dispatch Management -->
+    <div class="card shadow-sm mb-4" id="dispatch">
+        <div class="card-header text-white" style="background-color: #198754;">
+            <h4 class="mb-0"><i class="bi bi-truck me-2"></i>Dispatch Management</h4>
+        </div>
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-6">
+                    <h5><i class="bi bi-send-check me-2 text-success"></i>Dispatching Goods</h5>
+                    <p>After payment is collected (Cashier Workflow), the Shop Manager releases goods to the customer:</p>
+                    <ol>
+                        <li>Go to the <strong>Dashboard → Pending Dispatch</strong> table <em>or</em> <strong>Sales → Sales History</strong></li>
+                        <li>Click the <strong>Dispatch</strong> button on the relevant invoice row</li>
+                        <li>The <strong>Dispatch Goods</strong> modal opens showing all items on the invoice</li>
+                        <li>Choose an action:
+                            <ul>
+                                <li><strong>Full Dispatch</strong> — releases all remaining items at once and marks the invoice complete</li>
+                                <li><strong>Partial Dispatch</strong> — enter quantities per item to release a portion now; the invoice stays open for future dispatch batches</li>
+                            </ul>
+                        </li>
+                        <li>A waybill PDF is automatically generated after a full dispatch</li>
+                    </ol>
+
+                    <div class="alert alert-warning py-2 mb-0">
+                        <h6><i class="bi bi-shield-check me-1"></i>Physical Stock Dispatch Guard</h6>
+                        <p class="small mb-0">When <strong>Allow Negative Stock</strong> is disabled in settings, the dispatch action is strictly guarded. You cannot dispatch more units than exist physically in the shop's inventory. If floor stock was sold out to walk-in customers under the Physical-Floor model, the system blocks the release with a clear warning until fresh stock is transferred in or received.</p>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <h5><i class="bi bi-clock-history me-2 text-secondary"></i>Dispatch History</h5>
+                    <p>Track every release event on an invoice:</p>
+                    <ul>
+                        <li>Inside the <strong>Dispatch Goods modal</strong>, scroll down to see the <strong>Dispatch Log</strong> — a timeline of each dispatch event, including the date, time, staff member, and quantities released per item</li>
+                        <li>Go to <strong>Sales → Dispatch History</strong> in the sidebar for a full, searchable and sortable list of all dispatched sales across your shop</li>
+                        <li>Search by invoice number, customer name, or phone; filter by date range</li>
+                    </ul>
+
+                    <div class="alert alert-info py-2 mb-0">
+                        <h6><i class="bi bi-gear me-1"></i>Shop-Level Partial Dispatch Setting</h6>
+                        <p class="small mb-0">Admins can disable partial dispatch on a per-shop basis. Go to <strong>Settings → Locations → Edit Shop</strong> and toggle <strong>"Allow Partial Dispatch"</strong>. When disabled, the Dispatch Goods modal will only show the <strong>Full Dispatch</strong> button, enforcing a single complete release of all items.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Sale Transaction Statuses & Meanings -->
+    <div class="card shadow-sm mb-4" id="sale-statuses">
+        <div class="card-header bg-dark text-white">
+            <h4 class="mb-0"><i class="bi bi-tag-fill me-2 text-info"></i>Sale Transaction Statuses &amp; Meanings</h4>
+        </div>
+        <div class="card-body">
+            <p>Every transaction in the system progresses through well-defined lifecycle statuses depending on the workflow mode (Standard vs. Strict Sales Workflow). You can filter sales by any of these statuses using the <strong>Status</strong> dropdown in the filter card on the <strong>Sales History</strong> page (<code>/sales/</code>):</p>
+            
+            <div class="table-responsive">
+                <table class="table table-bordered table-hover align-middle">
+                    <thead class="table-dark">
+                        <tr>
+                            <th style="width: 190px;">Status</th>
+                            <th style="width: 160px;">Badge</th>
+                            <th>Description &amp; Operational Meaning</th>
+                            <th>Applicable Workflows</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>PENDING</strong><br><small class="text-muted">Pending Invoice</small></td>
+                            <td><span class="badge bg-primary">Pending Invoice</span></td>
+                            <td>The invoice has been drafted and saved at the POS by an attendant, but payment has not yet been collected. It is awaiting the Cashier to search the invoice and receive payment.</td>
+                            <td>Cashier &amp; Strict Sales Workflow</td>
+                        </tr>
+                        <tr>
+                            <td><strong>PENDING_DISPATCH</strong><br><small class="text-muted">Pending Dispatch</small></td>
+                            <td><span class="badge bg-warning text-dark">Pending Dispatch</span></td>
+                            <td>Payment has been collected and confirmed by the Cashier, but <strong>no goods have been released</strong> from the shop/store yet. Inventory remains in stock awaiting dispatch.</td>
+                            <td>Strict Sales Workflow</td>
+                        </tr>
+                        <tr>
+                            <td><strong>PARTIALLY_DISPATCHED</strong><br><small class="text-muted">Partially Dispatched</small></td>
+                            <td><span class="badge bg-info text-dark">Partially Dispatched</span></td>
+                            <td>The Shop Manager has released some items or partial quantities, but <strong>remaining items/quantities are still pending dispatch</strong>. Inventory has been deducted only for dispatched quantities. The sale remains open for further dispatch releases.</td>
+                            <td>Strict Sales Workflow</td>
+                        </tr>
+                        <tr>
+                            <td><strong>COMPLETED</strong><br><small class="text-muted">Completed</small></td>
+                            <td><span class="badge bg-success">Completed</span></td>
+                            <td>In Standard Workflow: payment was made and goods handed over immediately at POS. In Strict Workflow: <strong>100% of all invoice line items and quantities have been fully dispatched</strong> to the customer.</td>
+                            <td>All Workflows</td>
+                        </tr>
+                        <tr>
+                            <td><strong>HELD</strong><br><small class="text-muted">Dispatch Halted</small></td>
+                            <td><span class="badge bg-warning text-dark">Held</span></td>
+                            <td>Dispatch was paused/halted by the Shop Manager (e.g. stock shortfall, customer changed their mind). Dispatching is frozen while awaiting an Accountant partial refund approval or resumption.</td>
+                            <td>Strict Sales Workflow</td>
+                        </tr>
+                        <tr>
+                            <td><strong>REFUNDED</strong><br><small class="text-muted">Refunded</small></td>
+                            <td><span class="badge bg-secondary">Refunded</span></td>
+                            <td>The transaction was refunded in full (or undispatched items in a partial halt were refunded). Funds were formally disbursed to the customer (via Cash, MoMo, E-Cash, or Customer Account Credit).</td>
+                            <td>All Workflows</td>
+                        </tr>
+                        <tr>
+                            <td><strong>VOIDED</strong><br><small class="text-muted">Voided</small></td>
+                            <td><span class="badge bg-danger">Voided</span></td>
+                            <td>The invoice or sale was cancelled/voided before completion or dispatch. No funds or inventory were committed.</td>
+                            <td>All Workflows</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="alert alert-info mt-3 mb-0">
+                <i class="bi bi-info-circle me-2"></i>
+                <strong>Local Mobile Money (MoMo) Settings:</strong> In addition to Cash safeguards, shops can enforce <strong>"Disallow Manual Momo Amount"</strong> under <em>Shop Settings → Payment Settings</em>. When enabled, POS automatically locks the MoMo amount to the exact invoice total, preventing cashier over-entry or unintended change calculation.
+            </div>
+        </div>
+    </div>
+
+    <!-- Refunds & Settlements -->
+    <div class="card shadow-sm mb-4" id="refunds">
+        <div class="card-header text-white bg-danger">
+            <h4 class="mb-0"><i class="bi bi-arrow-counterclockwise me-2"></i>Refunds &amp; Settlements</h4>
+        </div>
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-6">
+                    <h5><i class="bi bi-shield-lock me-2 text-primary"></i>3-Step Refund Workflow</h5>
+                    <p>To prevent unauthorized cash movement and preserve financial reconciliation, refunds follow strict separation of duties:</p>
+                    <ol>
+                        <li><strong>Step 1: Request (Cashier in Strict Mode)</strong>:
+                            <ul>
+                                <li>In <strong>Strict Sales Workflow</strong>, only the <strong>Cashier (<code>SHOP_CASHIER</code>)</strong> can initiate refund requests. (In standard mode, Shop Managers / Cashiers can initiate).</li>
+                                <li>Submitted from <strong>Sales History</strong> or the <strong>Sale Detail</strong> modal with a mandatory justification reason.</li>
+                                <li><strong>Pre-condition: Dispatch Must Be Halted</strong>: Any sale that is pending dispatch (<code>PENDING_DISPATCH</code>) <strong>cannot</strong> be refunded until the Shop Manager halts the dispatch. This eliminates race conditions where cash is refunded while goods are actively being loaded.</li>
+                                <li><strong>Shop Manager Halt &amp; Settle (Phase 1 Freeze)</strong>: Clicking "Halt &amp; Settle" freezes dispatch and preserves all line items and remaining quantities intact in the database so no items are lost if rejected or resumed. The Cashier then requests the refund. Official settlement (Phase 2) occurs once the Accountant approves the request.</li>
+                                <li><strong>Resuming Dispatch (Zero Data Loss)</strong>: If the Accountant rejects the refund, or if the Shop Manager halted by mistake, the Cashier/Manager can click <strong>Resume</strong> on the Sales page to unlock dispatch with 100% of all undispatched line items and remaining quantities instantly available.</li>
+                            </ul>
+                        </li>
+                        <li><strong>Step 2: Approval &amp; Cancellation (Accountant / Admin)</strong>:
+                            <ul>
+                                <li>Accountants audit the request under <strong>Sales → Refund Requests</strong> and select the refund channel (Cash, MoMo, E-Cash, or Customer Account Credit).</li>
+                                <li><strong>Safety Rule</strong>: Approval authorizes the payout but <em>does not deduct cash from the till or wallet</em>.</li>
+                                <li><strong>Approval Cancellation</strong>: If a refund request was approved by mistake or the customer changes their mind before collecting funds, an Accountant or Admin can click <strong>Cancel Approval</strong>. This moves the request to <code>CANCELLED</code> and unblocks the sale.</li>
+                            </ul>
+                        </li>
+                        <li><strong>Step 3: Disbursement (Cashier Only in Strict Mode)</strong>:
+                            <ul>
+                                <li>In strict mode, only the <strong>Cashier</strong> can click <strong>Disburse Refund</strong> to physically pay out the customer. Financial deductions from cash drawers or digital wallets occur exclusively at this step.</li>
+                            </ul>
+                        </li>
+                    </ol>
+                </div>
+                <div class="col-md-6">
+                    <h5><i class="bi bi-cash-stack me-2 text-danger"></i>Till Safeguards &amp; Digital Balances</h5>
+                    <ul>
+                        <li><strong>Live Navbar Balances</strong>: Cash, MoMo, and E-Cash balances in the navbar reflect real-time shift and wallet activity, deducting immediately when payouts are disbursed.</li>
+                        <li><strong>Cross-Payment Refunds</strong>: Sales paid via MoMo or E-Cash can be refunded in physical Cash from the till (or vice versa) if the customer lacks an active wallet, reconciling accurately across all shift ledgers.</li>
+                        <li><strong>Store Credit &amp; Debt Reduction</strong>: Registered customer refunds can be applied directly to store credit (<code>ACCOUNT_CREDIT</code>) or debt reduction without cash leaving the drawer.</li>
+                        <li><strong>Insufficient Till Balance Warning</strong>: If the cashier's drawer or wallet balance is less than the payout amount, an application modal warns of the shortfall before proceeding.</li>
+                        <li><strong>Negative Balances Supported</strong>: The system supports till deficits when payouts exceed daily collections, displaying negative figures in high-visibility red badges (e.g. <code>-GH₵50.00</code>).</li>
+                        <li><strong>Cashier Accountability</strong>: The disbursing cashier's identity and timestamp are permanently recorded (<code>paid_by</code>, <code>paid_at</code>).</li>
+                        <li><strong>Multi-Channel History Integration</strong>: Outflows and refunds appear across all channels (Cash History at <code>/accounting/cash-history/</code>, Mobile Money History at <code>/accounting/shop-momo/history/</code>, and E-Cash History at <code>/payments/shops/history/</code>) with dedicated metric cards and negative balance support.</li>
+                        <li><strong>End of Day Reconciliation</strong>: Cash refunds are subtracted from <code>expected_cash</code> in the daily reconciliation review, preventing false till shortage variances.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Discounts -->
+    <div class="card shadow-sm mb-4" id="discounts">
+        <div class="card-header text-white" style="background-color: #7c3aed;">
+            <h4 class="mb-0"><i class="bi bi-percent me-2"></i>Discounts</h4>
+        </div>
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-6">
+                    <h5><i class="bi bi-tag me-2" style="color:#7c3aed;"></i>Applying a Discount at the POS</h5>
+                    <p>Discounts can be applied to an entire cart before checkout. In the POS cart panel:</p>
+                    <ol>
+                        <li>Click the <strong>% Discount</strong> button in the cart action bar</li>
+                        <li>The <strong>Apply Discount</strong> modal opens</li>
+                        <li>Choose a discount type:
+                            <ul>
+                                <li><strong>Amount</strong> &mdash; enter a fixed currency value to deduct (e.g. GHS 10.00)</li>
+                                <li><strong>Percentage (%)</strong> &mdash; enter a percentage to deduct from the cart subtotal (e.g. 15%)</li>
+                            </ul>
+                        </li>
+                        <li>Click <strong>Apply</strong></li>
+                        <li>The cart totals update instantly, showing the discount on the receipt line</li>
+                    </ol>
+                    <div class="alert alert-warning py-2 mb-0">
+                        <i class="bi bi-info-circle me-1"></i>
+                        Discounts apply to the <strong>entire cart subtotal</strong>, not to individual items. To remove a discount, click the Discount button again and clear the value.
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <h5><i class="bi bi-receipt me-2 text-secondary"></i>How Discounts Appear</h5>
+                    <ul>
+                        <li>A <strong>Discount</strong> line is shown on the cart summary and on the printed receipt/invoice</li>
+                        <li>For percentage discounts the display shows both the deducted amount and the rate (e.g. <em>-GHS 25.00 (15%)</em>)</li>
+                        <li>The discount and reason are stored on the sale record and visible in <strong>Sales History</strong></li>
+                        <li>Percentage discounts are capped at <strong>100%</strong> and fixed discounts cannot exceed the cart subtotal</li>
+                    </ul>
+                    <div class="alert alert-info py-2 mb-0">
+                        <h6><i class="bi bi-shield-check me-1"></i>Discount Permissions</h6>
+                        <p class="small mb-0">Only users with appropriate roles (typically <strong>Attendants, Shop Managers, Cashiers</strong>) can apply discounts during checkout. If the Discount button is not visible, your role may not have this permission &mdash; contact your administrator.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Notifications -->
     <div class="card shadow-sm mb-4" id="notifications">
         <div class="card-header bg-danger text-white">
@@ -800,9 +1226,10 @@
                     <div id="trouble1" class="accordion-collapse collapse">
                         <div class="accordion-body">
                             <ul>
-                                <li>Check if the product has stock at your location</li>
-                                <li>Request a stock transfer from Stores</li>
-                                <li>Verify the batch isn't expired</li>
+                                <li>Check if the product has physical stock at your location.</li>
+                                <li><strong>In Strict Sales Workflow:</strong> Check if stock is committed to <em>Pending Dispatch</em>. If your shop has <em>Show Items If Physical Stock Exists</em> turned OFF (Committed-Reserve model), available stock is <code>Physical Stock − Pending Dispatch</code>. Once all units are reserved, the item cannot be sold or invoiced until more stock arrives.</li>
+                                <li>Request a stock transfer from Stores or warehouse.</li>
+                                <li>Verify the batch isn't expired.</li>
                             </ul>
                         </div>
                     </div>
@@ -828,16 +1255,17 @@
                     <h2 class="accordion-header">
                         <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse"
                             data-bs-target="#trouble3">
-                            Products not showing in search
+                            Products not showing in POS or search
                         </button>
                     </h2>
                     <div id="trouble3" class="accordion-collapse collapse">
                         <div class="accordion-body">
                             <ul>
-                                <li>The product might be inactive - contact Admin</li>
-                                <li>The product might have zero stock at your location</li>
-                                <li>Specific shop price not set - contact Shop Manager</li>
-                                <li>Try searching by SKU instead of name</li>
+                                <li>The product might be inactive &mdash; contact Admin.</li>
+                                <li><strong>Hide Zero-Stock Products in POS:</strong> If this toggle is ON in <em>Shop Settings</em>, products with 0 sellable stock are hidden automatically.</li>
+                                <li><strong>Pending Dispatch Reservation:</strong> If <em>Show Items If Physical Stock Exists</em> is OFF, units pending dispatch reduce sellable stock. If physical stock equals pending dispatch, sellable stock is 0 and the item is hidden. Turn ON <em>Show Items If Physical Stock Exists</em> if you sell replenishable goods and want floor items visible.</li>
+                                <li>Specific shop price not set &mdash; verify pricing under <em>Inventory → Shop Pricing</em>.</li>
+                                <li>Try searching by SKU instead of name.</li>
                             </ul>
                         </div>
                     </div>
@@ -887,7 +1315,7 @@
         <div class="card-body text-center">
             <h5><i class="bi bi-headset me-2"></i>Need More Help?</h5>
             <p class="text-muted">Contact your system administrator for assistance</p>
-            <p class="small text-muted mb-0">Version 1.1 &mdash; Last updated: February 2026</p>
+            <p class="small text-muted mb-0">Version 1.2 &mdash; Last updated: May 2026</p>
         </div>
     </div>
 </div>

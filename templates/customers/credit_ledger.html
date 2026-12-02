@@ -1,0 +1,284 @@
+{% extends 'base.html' %}
+{% load static %}
+{% load sort_tags %}
+{% load humanize %}
+
+{% block title %}Customer Credit Ledger{% endblock %}
+
+{% block extra_css %}
+<style>
+.summary-card-mini {
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.summary-card-mini:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 .5rem 1rem rgba(0,0,0,.08) !important;
+}
+.summary-icon-box {
+    width: 44px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    font-size: 1.25rem;
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2 class="fw-bold mb-0">
+                <i class="bi bi-person-lines-fill me-2" style="color: #ef4444;"></i>Customer Credit Ledger
+            </h2>
+            <p class="text-muted mb-0">Chronological history of credit given and payments received</p>
+        </div>
+        
+        <div class="d-flex gap-3 align-items-center">
+            <div class="dropdown">
+                <button class="btn btn-outline-danger dropdown-toggle rounded-pill px-3" type="button" id="exportDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+                    <i class="bi bi-download me-1"></i>Export
+                </button>
+                <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="exportDropdown">
+                    <li>
+                        <a class="dropdown-item text-success" href="{% url 'customers:credit_ledger_export' %}?{{ request.GET.urlencode }}&format=excel">
+                            <i class="bi bi-file-earmark-excel me-2"></i>Export as Excel
+                        </a>
+                    </li>
+                    <li>
+                        <a class="dropdown-item text-danger" href="{% url 'customers:credit_ledger_export' %}?{{ request.GET.urlencode }}&format=pdf">
+                            <i class="bi bi-file-earmark-pdf me-2"></i>Export as PDF
+                        </a>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Summary Cards -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm rounded-4 h-100 summary-card-mini bg-white">
+                <div class="card-body p-3">
+                    <div class="d-flex align-items-center justify-content-between">
+                        <div>
+                            <span class="text-muted small fw-semibold text-uppercase d-block mb-1">Total Credit Issued</span>
+                            <h4 class="fw-bold mb-0 text-danger">{{ currency_symbol }}{{ total_debt|floatformat:2|intcomma }}</h4>
+                            <span class="badge bg-danger-subtle text-danger rounded-pill mt-1" style="font-size: 0.72rem;">
+                                New Debt
+                            </span>
+                        </div>
+                        <div class="summary-icon-box bg-danger-subtle text-danger">
+                            <i class="bi bi-arrow-up-right-circle"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm rounded-4 h-100 summary-card-mini bg-white">
+                <div class="card-body p-3">
+                    <div class="d-flex align-items-center justify-content-between">
+                        <div>
+                            <span class="text-muted small fw-semibold text-uppercase d-block mb-1">Payments Received</span>
+                            <h4 class="fw-bold mb-0 text-success">{{ currency_symbol }}{{ total_payment|floatformat:2|intcomma }}</h4>
+                            <span class="badge bg-success-subtle text-success rounded-pill mt-1" style="font-size: 0.72rem;">
+                                Debt Settled
+                            </span>
+                        </div>
+                        <div class="summary-icon-box bg-success-subtle text-success">
+                            <i class="bi bi-check2-circle"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm rounded-4 h-100 summary-card-mini bg-white">
+                <div class="card-body p-3">
+                    <div class="d-flex align-items-center justify-content-between">
+                        <div>
+                            <span class="text-muted small fw-semibold text-uppercase d-block mb-1">Net Credit Balance</span>
+                            <h4 class="fw-bold mb-0 {% if net_total > 0 %}text-danger{% elif net_total < 0 %}text-success{% else %}text-muted{% endif %}">
+                                {{ currency_symbol }}{{ net_total|floatformat:2|intcomma }}
+                            </h4>
+                            <span class="badge bg-primary-subtle text-primary rounded-pill mt-1" style="font-size: 0.72rem;">
+                                Net Outstanding
+                            </span>
+                        </div>
+                        <div class="summary-icon-box bg-primary-subtle text-primary">
+                            <i class="bi bi-wallet2"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm rounded-4 h-100 summary-card-mini bg-white">
+                <div class="card-body p-3">
+                    <div class="d-flex align-items-center justify-content-between">
+                        <div>
+                            <span class="text-muted small fw-semibold text-uppercase d-block mb-1">Ledger Entries</span>
+                            <h4 class="fw-bold mb-0 text-dark">{{ transaction_count|intcomma }}</h4>
+                            <span class="badge bg-secondary-subtle text-secondary rounded-pill mt-1" style="font-size: 0.72rem;">
+                                Filtered events
+                            </span>
+                        </div>
+                        <div class="summary-icon-box bg-secondary-subtle text-secondary">
+                            <i class="bi bi-journal-text"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filters -->
+    <div class="card mb-4 border-0 shadow-sm">
+        <div class="card-body">
+            <form method="get" class="row g-3 align-items-end">
+                <div class="col-md-3">
+                    <label class="form-label">From Date</label>
+                    <input type="date" name="date_from" class="form-control" value="{{ date_from|default:'' }}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">To Date</label>
+                    <input type="date" name="date_to" class="form-control" value="{{ date_to|default:'' }}">
+                </div>
+                {% if is_full_view %}
+                <div class="col-md-3">
+                    <label class="form-label">Shop</label>
+                    <select name="shop" class="form-select">
+                        <option value="">All Shops</option>
+                        {% for s in shops %}
+                        <option value="{{ s.pk }}" {% if selected_shop == s.pk|stringformat:"i" %}selected{% endif %}>
+                            {{ s.name }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% endif %}
+                <div class="col-md-3">
+                    <label class="form-label">Customer</label>
+                    <select name="customer" class="form-select">
+                        <option value="">All Customers</option>
+                        {% for c in customers %}
+                        <option value="{{ c.pk }}" {% if selected_customer == c.pk|stringformat:"s" %}selected{% endif %}>
+                            {{ c.name }}{% if is_full_view and c.shop %} ({{ c.shop.name }}){% endif %}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-2 d-flex gap-2">
+                    <button type="submit" class="btn btn-primary flex-grow-1">
+                        <i class="bi bi-filter me-1"></i>Filter
+                    </button>
+                    <a href="?" class="btn btn-outline-secondary">
+                        <i class="bi bi-x-lg"></i>
+                    </a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th class="ps-4">Date & Time</th>
+                            <th>Customer</th>
+                            <th>Type</th>
+                            <th>Description</th>
+                            <th class="text-end">Balance Before</th>
+                            <th class="text-end">Amount</th>
+                            <th class="text-end pe-4">Balance After</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for tx in transactions %}
+                        <tr>
+                            <td class="ps-4">
+                                <div class="d-flex flex-column">
+                                    <span class="fw-medium">{{ tx.created_at|date:"M d, Y" }}</span>
+                                    <span class="text-muted small">{{ tx.created_at|date:"h:i A" }}</span>
+                                </div>
+                            </td>
+                            <td>
+                                <div class="d-flex align-items-center">
+                                    <i class="bi bi-person me-2 text-muted"></i>
+                                    <a href="{% url 'customers:customer_detail' tx.customer.pk %}" class="text-decoration-none fw-medium text-dark">
+                                        {{ tx.customer.name }}
+                                    </a>
+                                </div>
+                            </td>
+                            <td>
+                                {% if tx.transaction_type == 'DEBIT' %}
+                                    <span class="badge bg-danger">Credit Given</span>
+                                {% else %}
+                                    <span class="badge bg-success">Payment Received</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <span class="text-muted">{{ tx.description|default:"-" }}</span>
+                                {% if tx.reference_id %}
+                                    <div class="small text-muted">Ref: {{ tx.reference_id }}</div>
+                                {% endif %}
+                            </td>
+                            <td class="text-end text-muted">
+                                {{ currency_symbol }}{{ tx.balance_before|floatformat:"2g" }}
+                            </td>
+                            <td class="text-end">
+                                {% if tx.transaction_type == 'DEBIT' %}
+                                    <span class="fw-bold text-danger">+{{ tx.amount|floatformat:"2g" }}</span>
+                                {% else %}
+                                    <span class="fw-bold text-success">-{{ tx.amount|floatformat:"2g" }}</span>
+                                {% endif %}
+                            </td>
+                            <td class="text-end pe-4 fw-bold">
+                                {{ currency_symbol }}{{ tx.balance_after|floatformat:"2g" }}
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="7" class="text-center py-5">
+                                <div class="text-muted">
+                                    <i class="bi bi-inbox fs-1 d-block mb-3"></i>
+                                    <h5>No Credit Transactions Found</h5>
+                                    <p class="mb-0">There are no records matching your criteria.</p>
+                                </div>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        
+        {% if is_paginated %}
+        <div class="card-footer bg-white border-0 py-3">
+            <nav aria-label="Page navigation">
+                <ul class="pagination justify-content-center mb-0">
+                    {% if page_obj.has_previous %}
+                    <li class="page-item">
+                        <a class="page-link" href="?page={{ page_obj.previous_page_number }}&{{ request.GET.urlencode|cut:'page=' }}"><i class="bi bi-chevron-left"></i></a>
+                    </li>
+                    {% endif %}
+                    
+                    <li class="page-item active"><span class="page-link">{{ page_obj.number }} of {{ paginator.num_pages }}</span></li>
+                    
+                    {% if page_obj.has_next %}
+                    <li class="page-item">
+                        <a class="page-link" href="?page={{ page_obj.next_page_number }}&{{ request.GET.urlencode|cut:'page=' }}"><i class="bi bi-chevron-right"></i></a>
+                    </li>
+                    {% endif %}
+                </ul>
+            </nav>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

@@ -3,13 +3,31 @@
 
 <head>
     <meta charset="UTF-8">
-    <title>Receipt - {{ sale.sale_number }}</title>
+    <title>{% if sale.status == 'PENDING' %}Proforma Invoice{% else %}Receipt{% endif %} - {{ sale.sale_number }}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;600;700&display=swap" rel="stylesheet">
     <style>
-        /* Thermal receipt styles (80mm width = ~300px at 96dpi) */
-        * {
+        :root {
+            --receipt-font-family: {{ shop_settings.receipt_font_family_css|default:'Consolas, Menlo, "Courier New", monospace'|safe }};
+            --receipt-font-weight: {{ shop_settings.receipt_font_weight_css|default:"400"|safe }};
+            --receipt-font-scale: {{ shop_settings.receipt_font_scale_css|default:"1.0"|safe }};
+        }
+
+        /* Receipt styles for Thermal 80mm/58mm and A4/A5 Standard */
+        *, *::before, *::after {
             box-sizing: border-box;
             margin: 0;
             padding: 0;
+            font-family: inherit;
+        }
+
+        table, th, td, p, div, span, h1, h2, h3 {
+            font-family: inherit;
+        }
+
+        th, strong, b, .totals-row.total, .receipt-copy-label {
+            font-weight: 700;
         }
 
         @page {
@@ -31,26 +49,28 @@
         }
 
         body {
-            font-family: 'Courier New', monospace;
+            font-family: var(--receipt-font-family) !important;
+            font-weight: var(--receipt-font-weight);
+            color: #000;
             line-height: 1.4;
             {% if shop_settings.receipt_printer_type == 'THERMAL_80MM' %}
-            font-size: 12px;
+            font-size: calc(12px * var(--receipt-font-scale));
             width: 78mm;
             margin: 0 auto;
             {% elif shop_settings.receipt_printer_type == 'THERMAL_58MM' %}
-            font-size: 10px;
+            font-size: calc(10px * var(--receipt-font-scale));
             width: 56mm;
             margin: 0 auto;
             {% elif shop_settings.receipt_printer_type == 'A4_STANDARD' %}
-            font-size: 14px;
+            font-size: calc(14px * var(--receipt-font-scale));
             max-width: 180mm;
             margin: 0 auto;
             {% elif shop_settings.receipt_printer_type == 'A5_STANDARD' %}
-            font-size: 12px;
+            font-size: calc(12px * var(--receipt-font-scale));
             max-width: 120mm;
             margin: 0 auto;
             {% else %}
-            font-size: 12px;
+            font-size: calc(12px * var(--receipt-font-scale));
             max-width: 400px;
             margin: 0 auto;
             {% endif %}
@@ -186,6 +206,22 @@
             .no-print {
                 display: none !important;
             }
+
+            .page-break {
+                page-break-after: always;
+                break-after: page;
+            }
+        }
+
+        .receipt-copy-label {
+            text-align: center;
+            font-weight: bold;
+            border: 1px solid #000;
+            padding: 4px;
+            margin-bottom: 12px;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
         }
 
         .print-btn {
@@ -199,120 +235,551 @@
 </head>
 
 <body>
-    <div class="receipt-header">
-        {% if shop_settings.receipt_header %}
-        <p>{{ shop_settings.receipt_header|linebreaksbr }}</p>
-        {% else %}
-        <h1>{{ sale.shop.name }}</h1>
-        <p>{{ sale.tenant.name }}</p>
-        {% endif %}
-    </div>
-
-    <div class="receipt-info">
-        <table>
-            <tr>
-                <td>{{ sale.created_at|date:"d/m/Y H:i" }}</td>
-                <td class="text-right"><strong>{{ sale.sale_number }}</strong></td>
-            </tr>
-            <tr>
-                <td>By: {{ sale.attendant.first_name|default:sale.attendant.email }}</td>
-                {% if sale.payment_method %}
-                <td class="text-right">| {{ sale.get_payment_method_display }} |</td>
+    {% if sale.tenant.use_strict_sales_workflow %}
+        <!-- CASHIER COPY -->
+        <div class="receipt-copy">
+            <div class="receipt-copy-label">{% if sale.status == 'PENDING' %}*** PROFORMA INVOICE ***{% else %}*** CASHIER COPY ***{% endif %}</div>
+            <div class="receipt-header">
+                {% if shop_settings.receipt_header %}
+                <p>{{ shop_settings.receipt_header|linebreaksbr }}</p>
+                {% else %}
+                <h1>{{ sale.shop.name }}</h1>
+                <p>{{ sale.tenant.name }}</p>
                 {% endif %}
-            </tr>
-        </table>
-    </div>
+            </div>
 
-    <div class="receipt-items">
-        <table>
-            <thead>
+            <div class="receipt-info">
+                <table>
+                    <tr>
+                        <td>{{ sale.created_at|date:"d/m/Y H:i" }}</td>
+                        <td class="text-right"><strong>{{ sale.sale_number }}</strong></td>
+                    </tr>
+                    <tr>
+                        <td>By: {% if sale.attendant %}{{ sale.attendant.first_name|default:sale.attendant.email }}{% else %}-{% endif %}</td>
+                        {% if sale.payment_method %}
+                        <td class="text-right">| {{ sale.get_payment_method_display }} |</td>
+                        {% endif %}
+                    </tr>
+                    {% if shop_settings is None or shop_settings.show_customer_info_on_receipt %}
+                        {% if sale.customer or sale.customer_name or sale.customer_phone %}
+                        <tr>
+                            <td colspan="2" style="border-top: 1px dashed #000; padding-top: 3px;">
+                                Customer: <strong>{{ sale.customer.name|default:sale.customer_name }}</strong>
+                                {% if sale.customer.phone or sale.customer_phone %}
+                                <br>Phone: <strong>{{ sale.customer.phone|default:sale.customer_phone }}</strong>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endif %}
+                    {% endif %}
+                </table>
+            </div>
+
+            <div class="receipt-items">
+                <table>
+                    <thead>
+                        <tr>
+                            <th class="text-right">Qty</th>
+                            <th>Item</th>
+                            <th class="text-right">Price</th>
+                            <th class="text-right">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in sale.items.all %}
+                        <tr>
+                            <td class="text-right">{{ item.quantity }}</td>
+                            <td class="item-name">{{ item.product.name }}</td>
+                            <td class="text-right">{{ item.unit_price|floatformat:"2g" }}</td>
+                            <td class="text-right">{{ currency_symbol }}{{ item.total|floatformat:"2g" }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="receipt-totals">
+                <div class="totals-row">
+                    <span>Subtotal:</span>
+                    <span>{{ currency_symbol }}{{ sale.subtotal|floatformat:"2g" }}</span>
+                </div>
+                {% if sale.discount_amount %}
+                <div class="totals-row">
+                    <span>Discount:</span>
+                    <span>-{{ currency_symbol }}{{ sale.discount_amount|floatformat:"2g" }}</span>
+                </div>
+                {% endif %}
+                {% if sale.tax_amount %}
+                <div class="totals-row">
+                    <span>Tax:</span>
+                    <span>{{ currency_symbol }}{{ sale.tax_amount|floatformat:"2g" }}</span>
+                </div>
+                {% endif %}
+                <div class="totals-row total">
+                    <span>TOTAL:</span>
+                    <span>{{ currency_symbol }}{{ sale.total|floatformat:"2g" }}</span>
+                </div>
+            </div>
+
+            <div class="receipt-payment">
+                <div class="totals-row">
+                    <span>Amount Paid:</span>
+                    <span>{{ currency_symbol }}{{ sale.amount_paid|floatformat:"2g" }}</span>
+                </div>
+                {% if sale.change_given %}
+                <div class="totals-row">
+                    <span>Change:</span>
+                    <span>{{ currency_symbol }}{{ sale.change_given }}</span>
+                </div>
+                {% endif %}
+            </div>
+
+            {% if sale.payment_method == 'CREDIT' or sale.payment_method == 'MIXED' %}
+            <div style="border: 2px dashed #000; padding: 10px; margin: 10px 0; text-align: center;">
+                <strong style="font-size: 14px;">⚠️ CREDIT SALE ⚠️</strong>
+                {% if sale.customer %}
+                {% if shop_settings is None or shop_settings.show_customer_info_on_receipt %}
+                <p style="margin: 5px 0;">Customer: <strong>{{ sale.customer.name }}</strong></p>
+                {% if sale.customer.phone %}<p style="margin: 2px 0;">Phone: <strong>{{ sale.customer.phone }}</strong></p>{% endif %}
+                {% endif %}
+                <p style="margin: 5px 0;">Sale Total: {{ currency_symbol }}{{ sale.total|floatformat:"2g" }} | Paid:
+                    {{ currency_symbol }}{{ sale.amount_paid|floatformat:"2g" }}</p>
+                <p style="margin: 5px 0;">Account Balance:
+                    <strong>{{ currency_symbol }}{{ sale.customer.current_balance|floatformat:"2g" }}</strong>
+                </p>
+                {% endif %}
+            </div>
+            {% endif %}
+
+            {% if shop_settings is None or shop_settings.show_customer_info_on_receipt %}
+            {% if sale.customer and sale.amount_paid >= sale.total %}
+            <div style="border: 1px solid #000; padding: 5px; margin: 10px 0; text-align: center; font-size: 11px;">
+                Customer: {{ sale.customer.name }}<br>
+                {% if sale.customer.phone %}Phone: {{ sale.customer.phone }}<br>{% endif %}
+                Balance: {{ currency_symbol }}{{ sale.customer.current_balance|floatformat:"2g" }}
+            </div>
+            {% endif %}
+            {% endif %}
+
+            <div class="receipt-footer">
+                {% if shop_settings.receipt_footer %}
+                <p>{{ shop_settings.receipt_footer|linebreaksbr }}</p>
+                {% else %}
+                <p>Thank you for your purchase!</p>
+                <p>Please come again</p>
+                {% endif %}
+
+                <div class="barcode">*{{ sale.sale_number }}*</div>
+            </div>
+        </div>
+        <div class="page-break"></div>
+
+        <!-- MANAGER COPY -->
+        <div class="receipt-copy">
+            <div class="receipt-copy-label">{% if sale.status == 'PENDING' %}*** PROFORMA INVOICE ***{% else %}*** MANAGER COPY ***{% endif %}</div>
+            <div class="receipt-header">
+                {% if shop_settings.receipt_header %}
+                <p>{{ shop_settings.receipt_header|linebreaksbr }}</p>
+                {% else %}
+                <h1>{{ sale.shop.name }}</h1>
+                <p>{{ sale.tenant.name }}</p>
+                {% endif %}
+            </div>
+
+            <div class="receipt-info">
+                <table>
+                    <tr>
+                        <td>{{ sale.created_at|date:"d/m/Y H:i" }}</td>
+                        <td class="text-right"><strong>{{ sale.sale_number }}</strong></td>
+                    </tr>
+                    <tr>
+                        <td>By: {% if sale.attendant %}{{ sale.attendant.first_name|default:sale.attendant.email }}{% else %}-{% endif %}</td>
+                        {% if sale.payment_method %}
+                        <td class="text-right">| {{ sale.get_payment_method_display }} |</td>
+                        {% endif %}
+                    </tr>
+                    {% if shop_settings is None or shop_settings.show_customer_info_on_receipt %}
+                        {% if sale.customer or sale.customer_name or sale.customer_phone %}
+                        <tr>
+                            <td colspan="2" style="border-top: 1px dashed #000; padding-top: 3px;">
+                                Customer: <strong>{{ sale.customer.name|default:sale.customer_name }}</strong>
+                                {% if sale.customer.phone or sale.customer_phone %}
+                                <br>Phone: <strong>{{ sale.customer.phone|default:sale.customer_phone }}</strong>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endif %}
+                    {% endif %}
+                </table>
+            </div>
+
+            <div class="receipt-items">
+                <table>
+                    <thead>
+                        <tr>
+                            <th class="text-right">Qty</th>
+                            <th>Item</th>
+                            <th class="text-right">Price</th>
+                            <th class="text-right">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in sale.items.all %}
+                        <tr>
+                            <td class="text-right">{{ item.quantity }}</td>
+                            <td class="item-name">{{ item.product.name }}</td>
+                            <td class="text-right">{{ item.unit_price|floatformat:"2g" }}</td>
+                            <td class="text-right">{{ currency_symbol }}{{ item.total|floatformat:"2g" }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="receipt-totals">
+                <div class="totals-row">
+                    <span>Subtotal:</span>
+                    <span>{{ currency_symbol }}{{ sale.subtotal|floatformat:"2g" }}</span>
+                </div>
+                {% if sale.discount_amount %}
+                <div class="totals-row">
+                    <span>Discount:</span>
+                    <span>-{{ currency_symbol }}{{ sale.discount_amount|floatformat:"2g" }}</span>
+                </div>
+                {% endif %}
+                {% if sale.tax_amount %}
+                <div class="totals-row">
+                    <span>Tax:</span>
+                    <span>{{ currency_symbol }}{{ sale.tax_amount|floatformat:"2g" }}</span>
+                </div>
+                {% endif %}
+                <div class="totals-row total">
+                    <span>TOTAL:</span>
+                    <span>{{ currency_symbol }}{{ sale.total|floatformat:"2g" }}</span>
+                </div>
+            </div>
+
+            <div class="receipt-payment">
+                <div class="totals-row">
+                    <span>Amount Paid:</span>
+                    <span>{{ currency_symbol }}{{ sale.amount_paid|floatformat:"2g" }}</span>
+                </div>
+                {% if sale.change_given %}
+                <div class="totals-row">
+                    <span>Change:</span>
+                    <span>{{ currency_symbol }}{{ sale.change_given }}</span>
+                </div>
+                {% endif %}
+            </div>
+
+            {% if sale.payment_method == 'CREDIT' or sale.payment_method == 'MIXED' %}
+            <div style="border: 2px dashed #000; padding: 10px; margin: 10px 0; text-align: center;">
+                <strong style="font-size: 14px;">⚠️ CREDIT SALE ⚠️</strong>
+                {% if sale.customer %}
+                {% if shop_settings is None or shop_settings.show_customer_info_on_receipt %}
+                <p style="margin: 5px 0;">Customer: <strong>{{ sale.customer.name }}</strong></p>
+                {% if sale.customer.phone %}<p style="margin: 2px 0;">Phone: <strong>{{ sale.customer.phone }}</strong></p>{% endif %}
+                {% endif %}
+                <p style="margin: 5px 0;">Sale Total: {{ currency_symbol }}{{ sale.total|floatformat:"2g" }} | Paid:
+                    {{ currency_symbol }}{{ sale.amount_paid|floatformat:"2g" }}</p>
+                <p style="margin: 5px 0;">Account Balance:
+                    <strong>{{ currency_symbol }}{{ sale.customer.current_balance|floatformat:"2g" }}</strong>
+                </p>
+                {% endif %}
+            </div>
+            {% endif %}
+
+            {% if shop_settings is None or shop_settings.show_customer_info_on_receipt %}
+            {% if sale.customer and sale.amount_paid >= sale.total %}
+            <div style="border: 1px solid #000; padding: 5px; margin: 10px 0; text-align: center; font-size: 11px;">
+                Customer: {{ sale.customer.name }}<br>
+                {% if sale.customer.phone %}Phone: {{ sale.customer.phone }}<br>{% endif %}
+                Balance: {{ currency_symbol }}{{ sale.customer.current_balance|floatformat:"2g" }}
+            </div>
+            {% endif %}
+            {% endif %}
+
+            <div class="receipt-footer">
+                {% if shop_settings.receipt_footer %}
+                <p>{{ shop_settings.receipt_footer|linebreaksbr }}</p>
+                {% else %}
+                <p>Thank you for your purchase!</p>
+                <p>Please come again</p>
+                {% endif %}
+
+                <div class="barcode">*{{ sale.sale_number }}*</div>
+            </div>
+        </div>
+        <div class="page-break"></div>
+
+        <!-- CUSTOMER COPY -->
+        <div class="receipt-copy">
+            <div class="receipt-copy-label">{% if sale.status == 'PENDING' %}*** PROFORMA INVOICE ***{% else %}*** CUSTOMER COPY ***{% endif %}</div>
+            <div class="receipt-header">
+                {% if shop_settings.receipt_header %}
+                <p>{{ shop_settings.receipt_header|linebreaksbr }}</p>
+                {% else %}
+                <h1>{{ sale.shop.name }}</h1>
+                <p>{{ sale.tenant.name }}</p>
+                {% endif %}
+            </div>
+
+            <div class="receipt-info">
+                <table>
+                    <tr>
+                        <td>{{ sale.created_at|date:"d/m/Y H:i" }}</td>
+                        <td class="text-right"><strong>{{ sale.sale_number }}</strong></td>
+                    </tr>
+                    <tr>
+                        <td>By: {% if sale.attendant %}{{ sale.attendant.first_name|default:sale.attendant.email }}{% else %}-{% endif %}</td>
+                        {% if sale.payment_method %}
+                        <td class="text-right">| {{ sale.get_payment_method_display }} |</td>
+                        {% endif %}
+                    </tr>
+                    {% if shop_settings is None or shop_settings.show_customer_info_on_receipt %}
+                        {% if sale.customer or sale.customer_name or sale.customer_phone %}
+                        <tr>
+                            <td colspan="2" style="border-top: 1px dashed #000; padding-top: 3px;">
+                                Customer: <strong>{{ sale.customer.name|default:sale.customer_name }}</strong>
+                                {% if sale.customer.phone or sale.customer_phone %}
+                                <br>Phone: <strong>{{ sale.customer.phone|default:sale.customer_phone }}</strong>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endif %}
+                    {% endif %}
+                </table>
+            </div>
+
+            <div class="receipt-items">
+                <table>
+                    <thead>
+                        <tr>
+                            <th class="text-right">Qty</th>
+                            <th>Item</th>
+                            <th class="text-right">Price</th>
+                            <th class="text-right">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in sale.items.all %}
+                        <tr>
+                            <td class="text-right">{{ item.quantity }}</td>
+                            <td class="item-name">{{ item.product.name }}</td>
+                            <td class="text-right">{{ item.unit_price|floatformat:"2g" }}</td>
+                            <td class="text-right">{{ currency_symbol }}{{ item.total|floatformat:"2g" }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="receipt-totals">
+                <div class="totals-row">
+                    <span>Subtotal:</span>
+                    <span>{{ currency_symbol }}{{ sale.subtotal|floatformat:"2g" }}</span>
+                </div>
+                {% if sale.discount_amount %}
+                <div class="totals-row">
+                    <span>Discount:</span>
+                    <span>-{{ currency_symbol }}{{ sale.discount_amount|floatformat:"2g" }}</span>
+                </div>
+                {% endif %}
+                {% if sale.tax_amount %}
+                <div class="totals-row">
+                    <span>Tax:</span>
+                    <span>{{ currency_symbol }}{{ sale.tax_amount|floatformat:"2g" }}</span>
+                </div>
+                {% endif %}
+                <div class="totals-row total">
+                    <span>TOTAL:</span>
+                    <span>{{ currency_symbol }}{{ sale.total|floatformat:"2g" }}</span>
+                </div>
+            </div>
+
+            <div class="receipt-payment">
+                <div class="totals-row">
+                    <span>Amount Paid:</span>
+                    <span>{{ currency_symbol }}{{ sale.amount_paid|floatformat:"2g" }}</span>
+                </div>
+                {% if sale.change_given %}
+                <div class="totals-row">
+                    <span>Change:</span>
+                    <span>{{ currency_symbol }}{{ sale.change_given }}</span>
+                </div>
+                {% endif %}
+            </div>
+
+            {% if sale.payment_method == 'CREDIT' or sale.payment_method == 'MIXED' %}
+            <div style="border: 2px dashed #000; padding: 10px; margin: 10px 0; text-align: center;">
+                <strong style="font-size: 14px;">⚠️ CREDIT SALE ⚠️</strong>
+                {% if sale.customer %}
+                <p style="margin: 5px 0;">Customer: <strong>{{ sale.customer.name }}</strong></p>
+                <p style="margin: 5px 0;">Sale Total: {{ currency_symbol }}{{ sale.total|floatformat:"2g" }} | Paid:
+                    {{ currency_symbol }}{{ sale.amount_paid|floatformat:"2g" }}</p>
+                <p style="margin: 5px 0;">Account Balance:
+                    <strong>{{ currency_symbol }}{{ sale.customer.current_balance|floatformat:"2g" }}</strong>
+                </p>
+                {% endif %}
+            </div>
+            {% endif %}
+
+            {% if sale.customer and sale.amount_paid >= sale.total %}
+            <div style="border: 1px solid #000; padding: 5px; margin: 10px 0; text-align: center; font-size: 11px;">
+                Customer: {{ sale.customer.name }}<br>
+                Balance: {{ currency_symbol }}{{ sale.customer.current_balance|floatformat:"2g" }}
+            </div>
+            {% endif %}
+
+            <div class="receipt-footer">
+                {% if shop_settings.receipt_footer %}
+                <p>{{ shop_settings.receipt_footer|linebreaksbr }}</p>
+                {% else %}
+                <p>Thank you for your purchase!</p>
+                <p>Please come again</p>
+                {% endif %}
+
+                <div class="barcode">*{{ sale.sale_number }}*</div>
+            </div>
+        </div>
+    {% else %}
+        <!-- STANDARD SINGLE COPY -->
+        {% if sale.status == 'PENDING' %}
+        <div class="receipt-copy-label">*** PROFORMA INVOICE ***</div>
+        {% endif %}
+        <div class="receipt-header">
+            {% if shop_settings.receipt_header %}
+            <p>{{ shop_settings.receipt_header|linebreaksbr }}</p>
+            {% else %}
+            <h1>{{ sale.shop.name }}</h1>
+            <p>{{ sale.tenant.name }}</p>
+            {% endif %}
+        </div>
+
+        <div class="receipt-info">
+            <table>
                 <tr>
-                    <th class="text-right">Qty</th>
-                    <th>Item</th>
-                    <th class="text-right">Price</th>
-                    <th class="text-right">Total</th>
+                    <td>{{ sale.created_at|date:"d/m/Y H:i" }}</td>
+                    <td class="text-right"><strong>{{ sale.sale_number }}</strong></td>
                 </tr>
-            </thead>
-            <tbody>
-                {% for item in sale.items.all %}
                 <tr>
-                    <td class="text-right">{{ item.quantity }}</td>
-                    <td class="item-name">{{ item.product.name }}</td>
-                    <td class="text-right">{{ item.unit_price|floatformat:"2g" }}</td>
-                    <td class="text-right">{{ currency_symbol }}{{ item.total|floatformat:"2g" }}</td>
+                    <td>By: {% if sale.attendant %}{{ sale.attendant.first_name|default:sale.attendant.email }}{% else %}-{% endif %}</td>
+                    {% if sale.payment_method %}
+                    <td class="text-right">| {{ sale.get_payment_method_display }} |</td>
+                    {% endif %}
                 </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
+                {% if shop_settings is None or shop_settings.show_customer_info_on_receipt %}
+                    {% if sale.customer or sale.customer_name or sale.customer_phone %}
+                    <tr>
+                        <td colspan="2" style="border-top: 1px dashed #000; padding-top: 3px;">
+                            Customer: <strong>{{ sale.customer.name|default:sale.customer_name }}</strong>
+                            {% if sale.customer.phone or sale.customer_phone %}
+                            <br>Phone: <strong>{{ sale.customer.phone|default:sale.customer_phone }}</strong>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endif %}
+                {% endif %}
+            </table>
+        </div>
 
-    <div class="receipt-totals">
-        <div class="totals-row">
-            <span>Subtotal:</span>
-            <span>{{ currency_symbol }}{{ sale.subtotal|floatformat:"2g" }}</span>
+        <div class="receipt-items">
+            <table>
+                <thead>
+                    <tr>
+                        <th class="text-right">Qty</th>
+                        <th>Item</th>
+                        <th class="text-right">Price</th>
+                        <th class="text-right">Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in sale.items.all %}
+                    <tr>
+                        <td class="text-right">{{ item.quantity }}</td>
+                        <td class="item-name">{{ item.product.name }}</td>
+                        <td class="text-right">{{ item.unit_price|floatformat:"2g" }}</td>
+                        <td class="text-right">{{ currency_symbol }}{{ item.total|floatformat:"2g" }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
         </div>
-        {% if sale.discount_amount %}
-        <div class="totals-row">
-            <span>Discount:</span>
-            <span>-{{ currency_symbol }}{{ sale.discount_amount|floatformat:"2g" }}</span>
-        </div>
-        {% endif %}
-        {% if sale.tax_amount %}
-        <div class="totals-row">
-            <span>Tax:</span>
-            <span>{{ currency_symbol }}{{ sale.tax_amount|floatformat:"2g" }}</span>
-        </div>
-        {% endif %}
-        <div class="totals-row total">
-            <span>TOTAL:</span>
-            <span>{{ currency_symbol }}{{ sale.total|floatformat:"2g" }}</span>
-        </div>
-    </div>
 
-    <div class="receipt-payment">
-        <div class="totals-row">
-            <span>Amount Paid:</span>
-            <span>{{ currency_symbol }}{{ sale.amount_paid|floatformat:"2g" }}</span>
+        <div class="receipt-totals">
+            <div class="totals-row">
+                <span>Subtotal:</span>
+                <span>{{ currency_symbol }}{{ sale.subtotal|floatformat:"2g" }}</span>
+            </div>
+            {% if sale.discount_amount %}
+            <div class="totals-row">
+                <span>Discount:</span>
+                <span>-{{ currency_symbol }}{{ sale.discount_amount|floatformat:"2g" }}</span>
+            </div>
+            {% endif %}
+            {% if sale.tax_amount %}
+            <div class="totals-row">
+                <span>Tax:</span>
+                <span>{{ currency_symbol }}{{ sale.tax_amount|floatformat:"2g" }}</span>
+            </div>
+            {% endif %}
+            <div class="totals-row total">
+                <span>TOTAL:</span>
+                <span>{{ currency_symbol }}{{ sale.total|floatformat:"2g" }}</span>
+            </div>
         </div>
-        {% if sale.change_given %}
-        <div class="totals-row">
-            <span>Change:</span>
-            <span>{{ currency_symbol }}{{ sale.change_given }}</span>
-        </div>
-        {% endif %}
-    </div>
 
-    {% if sale.payment_method == 'CREDIT' or sale.payment_method == 'MIXED' %}
-    <div style="border: 2px dashed #000; padding: 10px; margin: 10px 0; text-align: center;">
-        <strong style="font-size: 14px;">⚠️ CREDIT SALE ⚠️</strong>
-        {% if sale.customer %}
-        <p style="margin: 5px 0;">Customer: <strong>{{ sale.customer.name }}</strong></p>
-        <p style="margin: 5px 0;">Sale Total: {{ currency_symbol }}{{ sale.total|floatformat:"2g" }} | Paid:
-            {{ currency_symbol }}{{ sale.amount_paid|floatformat:"2g" }}</p>
-        <p style="margin: 5px 0;">Account Balance:
-            <strong>{{ currency_symbol }}{{ sale.customer.current_balance|floatformat:"2g" }}</strong>
-        </p>
+        <div class="receipt-payment">
+            <div class="totals-row">
+                <span>Amount Paid:</span>
+                <span>{{ currency_symbol }}{{ sale.amount_paid|floatformat:"2g" }}</span>
+            </div>
+            {% if sale.change_given %}
+            <div class="totals-row">
+                <span>Change:</span>
+                <span>{{ currency_symbol }}{{ sale.change_given }}</span>
+            </div>
+            {% endif %}
+        </div>
+
+        {% if sale.payment_method == 'CREDIT' or sale.payment_method == 'MIXED' %}
+        <div style="border: 2px dashed #000; padding: 10px; margin: 10px 0; text-align: center;">
+            <strong style="font-size: 14px;">⚠️ CREDIT SALE ⚠️</strong>
+            {% if sale.customer %}
+            {% if shop_settings is None or shop_settings.show_customer_info_on_receipt %}
+            <p style="margin: 5px 0;">Customer: <strong>{{ sale.customer.name }}</strong></p>
+            {% if sale.customer.phone %}<p style="margin: 2px 0;">Phone: <strong>{{ sale.customer.phone }}</strong></p>{% endif %}
+            {% endif %}
+            <p style="margin: 5px 0;">Sale Total: {{ currency_symbol }}{{ sale.total|floatformat:"2g" }} | Paid:
+                {{ currency_symbol }}{{ sale.amount_paid|floatformat:"2g" }}</p>
+            <p style="margin: 5px 0;">Account Balance:
+                <strong>{{ currency_symbol }}{{ sale.customer.current_balance|floatformat:"2g" }}</strong>
+            </p>
+            {% endif %}
+        </div>
         {% endif %}
-    </div>
+
+        {% if shop_settings is None or shop_settings.show_customer_info_on_receipt %}
+        {% if sale.customer and sale.amount_paid >= sale.total %}
+        <div style="border: 1px solid #000; padding: 5px; margin: 10px 0; text-align: center; font-size: 11px;">
+            Customer: {{ sale.customer.name }}<br>
+            {% if sale.customer.phone %}Phone: {{ sale.customer.phone }}<br>{% endif %}
+            Balance: {{ currency_symbol }}{{ sale.customer.current_balance|floatformat:"2g" }}
+        </div>
+        {% endif %}
+        {% endif %}
+
+        <div class="receipt-footer">
+            {% if shop_settings.receipt_footer %}
+            <p>{{ shop_settings.receipt_footer|linebreaksbr }}</p>
+            {% else %}
+            <p>Thank you for your purchase!</p>
+            <p>Please come again</p>
+            {% endif %}
+
+            <div class="barcode">*{{ sale.sale_number }}*</div>
+        </div>
     {% endif %}
-
-    {% if sale.customer and sale.amount_paid >= sale.total %}
-    <div style="border: 1px solid #000; padding: 5px; margin: 10px 0; text-align: center; font-size: 11px;">
-        Customer: {{ sale.customer.name }}<br>
-        Balance: {{ currency_symbol }}{{ sale.customer.current_balance|floatformat:"2g" }}
-    </div>
-    {% endif %}
-
-    <div class="receipt-footer">
-        {% if shop_settings.receipt_footer %}
-        <p>{{ shop_settings.receipt_footer|linebreaksbr }}</p>
-        {% else %}
-        <p>Thank you for your purchase!</p>
-        <p>Please come again</p>
-        {% endif %}
-
-        <div class="barcode">*{{ sale.sale_number }}*</div>
-    </div>
 
     <button class="print-btn no-print" onclick="window.print()">
         🖨️ Print Receipt
@@ -325,15 +792,26 @@
             setTimeout(function () {
                 window.print();
 
-                // Close window after print dialog is dismissed
-                // Some browsers fire this event, others don't
+                // Return to previous page after print dialog is dismissed
                 window.addEventListener('afterprint', function () {
-                    window.close();
+                    if (window.opener) {
+                        window.close();
+                    } else if (document.referrer) {
+                        window.location.href = document.referrer;
+                    } else {
+                        window.history.back();
+                    }
                 });
 
-                // Fallback: close after 2 seconds if afterprint doesn't fire
+                // Fallback: return after 2 seconds if afterprint doesn't fire
                 setTimeout(function () {
-                    window.close();
+                    if (window.opener) {
+                        window.close();
+                    } else if (document.referrer) {
+                        window.location.href = document.referrer;
+                    } else {
+                        window.history.back();
+                    }
                 }, 2000);
             }, 500);
         });
