@@ -792,6 +792,18 @@ class Sale(TenantModel):
         return True
 
 
+    @staticmethod
+    def validate_amount_paid(total, amount_paid, payment_method='CASH', has_customer=False):
+        """Guard against negative or extreme typo amounts in amount_paid."""
+        amt = Decimal(str(amount_paid))
+        tot = Decimal(str(total or '0.00'))
+        if amt < Decimal('0.00'):
+            raise ValidationError("Amount paid cannot be negative.")
+        if tot > Decimal('0.00') and (amt - tot) > Decimal('100000.00') and amt > tot * Decimal('10'):
+            raise ValidationError(
+                f"Amount paid ({amt}) is unusually high compared to sale total ({tot}). Please verify and re-enter."
+            )
+
     def complete(self, amount_paid, payment_method='CASH', paystack_ref='', cashier=None):
         """Process payment and conditionally complete/dispatch the sale based on workflow."""
         if self.status != 'PENDING':
@@ -799,6 +811,13 @@ class Sale(TenantModel):
         
         if payment_method == 'CREDIT':
             amount_paid = Decimal('0')
+
+        self.validate_amount_paid(
+            self.total,
+            amount_paid,
+            payment_method=payment_method,
+            has_customer=bool(self.customer),
+        )
             
         self.amount_paid = Decimal(str(amount_paid))
         self.payment_method = payment_method
@@ -1666,7 +1685,7 @@ class RefundRequest(TenantModel):
 
             if not self.is_partial_halt and (self.refund_amount is None or self.refund_amount <= Decimal('0.00')):
                 if sale.amount_paid and sale.amount_paid > Decimal('0.00'):
-                    self.refund_amount = sale.amount_paid
+                    self.refund_amount = min(sale.amount_paid, sale.total) if (sale.total and sale.total > Decimal('0.00')) else sale.amount_paid
                 elif sale.payment_method != 'CREDIT' and sale.total > Decimal('0.00'):
                     self.refund_amount = sale.total
 
@@ -2066,8 +2085,11 @@ class RefundRequest(TenantModel):
         shop = sale.shop
         shop_manager = self.requested_by
 
-        # The actual cash/funds the customer paid us
-        paid_amount = sale.amount_paid
+        # The actual cash/funds the shop retained (capped at sale.total / refund_amount to exclude change or typos)
+        raw_paid = sale.amount_paid or Decimal('0.00')
+        paid_amount = min(raw_paid, sale.total) if (sale.total and sale.total > Decimal('0.00')) else raw_paid
+        if self.refund_amount and self.refund_amount > Decimal('0.00'):
+            paid_amount = min(paid_amount, self.refund_amount)
         
         if paid_amount <= 0:
             return

@@ -2211,6 +2211,14 @@ def api_complete_sale(request):
                         shop_settings = None
                 if shop_settings and shop_settings.disallow_manual_momo_amount:
                     amount_paid = sale.total
+
+            if payment_method != 'CREDIT':
+                Sale.validate_amount_paid(
+                    sale.total,
+                    amount_paid,
+                    payment_method=payment_method,
+                    has_customer=bool(customer),
+                )
             
             # Handle overpayment for customer (reduces their balance)
             if customer and amount_paid > sale.total:

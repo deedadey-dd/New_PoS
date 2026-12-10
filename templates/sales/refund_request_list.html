@@ -1803,7 +1803,7 @@
     });
 
     // ── Cashier Balances ───────────────────────────────────────────
-    const cashierCashBalance = parseFloat("{{ cashier_effective_cash|default:cash_on_hand|default:'0' }}".replace(/,/g, '')) || 0;
+    const cashierCashBalance = parseFloat("{{ cashier_effective_cash|default_if_none:cash_on_hand|default_if_none:'0' }}".replace(/,/g, '')) || 0;
     const cashierMomoBalance = parseFloat("{{ momo_balance|default:'0' }}".replace(/,/g, '')) || 0;
     const cashierEcashBalance = parseFloat("{{ ecash_balance|default:'0' }}".replace(/,/g, '')) || 0;
 
