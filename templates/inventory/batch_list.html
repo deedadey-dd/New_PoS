@@ -85,7 +85,7 @@
                     {% for batch in batches %}
                     <tr
                         class="{% if batch.is_expired %}table-danger{% elif batch.days_until_expiry and batch.days_until_expiry < 30 %}table-warning{% endif %}">
-                        <td><a href="{% url 'inventory:batch_detail' batch.pk %}">{{ batch.batch_number }}</a></td>
+                        <td><a href="#" data-bs-toggle="modal" data-bs-target="#viewBatchModal{{ batch.pk }}" class="fw-bold text-decoration-none">{{ batch.batch_number }}</a></td>
                         <td>{{ batch.product.name }}</td>
                         <td>
                             <span

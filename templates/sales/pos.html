@@ -2627,9 +2627,9 @@
                 return `
                     <div class="product-card" onclick="addToCart(${p.id})">
                         <div class="product-quantity-badge ${badgeClass}">${Math.floor(qty)}</div>
-                        <div class="product-img-wrapper" ${!p.image ? `style="background: linear-gradient(135deg, hsl(${hue}, 70%, 60%), hsl(${(hue + 40) % 360}, 70%, 50%));"` : ''}>
+                        <div class="product-img-wrapper" ${!p.image ? `style="background: linear-gradient(135deg, hsl(${hue}, 70%, 60%), hsl(${(hue + 40) % 360}, 70%, 50%));"` : `data-fallback-bg="linear-gradient(135deg, hsl(${hue}, 70%, 60%), hsl(${(hue + 40) % 360}, 70%, 50%))"`}>
                             ${p.image 
-                                ? `<img src="${p.image}" class="product-card-img" alt="${p.name}">` 
+                                ? `<img src="${p.image}" class="product-card-img" alt="${p.name}" onerror="const w=this.parentElement; if(w && w.dataset.fallbackBg){w.style.background=w.dataset.fallbackBg;} this.outerHTML='<div class=&quot;product-img-placeholder&quot; style=&quot;color: rgba(255,255,255,0.9); font-weight: bold; font-size: 2.5rem; letter-spacing: -1px; text-shadow: 1px 1px 2px rgba(0,0,0,0.2); margin-top: -15px;&quot;>${initials}</div>';">` 
                                 : `<div class="product-img-placeholder" style="color: rgba(255,255,255,0.9); font-weight: bold; font-size: 2.5rem; letter-spacing: -1px; text-shadow: 1px 1px 2px rgba(0,0,0,0.2); margin-top: -15px;">${initials}</div>`
                             }
                             <div class="product-name-overlay">${p.name}</div>
@@ -3750,6 +3750,74 @@
             }
         }
 
+        let _priceRefreshInFlight = false;
+        async function refreshProductPrices(options = {}) {
+            if (!navigator.onLine || _priceRefreshInFlight) return { cartChanged: false, changes: [] };
+            _priceRefreshInFlight = true;
+            try {
+                const resp = await fetch('/sales/api/pos/prices/', { credentials: 'same-origin', cache: 'no-store' });
+                if (!resp.ok) return { cartChanged: false, changes: [] };
+                const data = await resp.json();
+                if (!data.success || !data.prices) return { cartChanged: false, changes: [] };
+
+                let gridChanged = false;
+                const cartChanges = [];
+
+                PRODUCTS.forEach(p => {
+                    const latest = data.prices[String(p.id)];
+                    if (latest !== undefined && parseFloat(latest) !== parseFloat(p.price)) {
+                        p.price = parseFloat(latest);
+                        gridChanged = true;
+                    }
+                });
+
+                cart.forEach(item => {
+                    const latest = data.prices[String(item.id)];
+                    if (latest !== undefined) {
+                        const newPrice = parseFloat(latest);
+                        const oldPrice = parseFloat(item.price);
+                        if (!isNaN(newPrice) && newPrice !== oldPrice) {
+                            cartChanges.push(`${item.name}: ${CURRENCY}${oldPrice.toFixed(2)} → ${CURRENCY}${newPrice.toFixed(2)}`);
+                            item.price = newPrice;
+                        }
+                    }
+                });
+
+                if (gridChanged) {
+                    try { localStorage.setItem('pos_cached_products', JSON.stringify(PRODUCTS)); } catch (e) {}
+                    const searchVal = (document.getElementById('product-search')?.value || '').trim();
+                    renderProducts(searchVal);
+                }
+
+                if (cartChanges.length > 0) {
+                    updateCart();
+                    saveCartToStorage();
+                    if (typeof updateChange === 'function') updateChange();
+                    if (!options.suppressAlert) {
+                        const msg = 'Prices were updated:\n' + cartChanges.join('\n');
+                        if (typeof showPosToast === 'function') {
+                            showPosToast('Price Updated', cartChanges.join(' | '), 'warning');
+                        } else {
+                            alert(msg);
+                        }
+                    }
+                }
+
+                return { cartChanged: cartChanges.length > 0, changes: cartChanges };
+            } catch (e) {
+                return { cartChanged: false, changes: [] };
+            } finally {
+                _priceRefreshInFlight = false;
+            }
+        }
+
+        // Keep POS prices fresh without requiring manual page refresh
+        setInterval(() => refreshProductPrices(), 60000);
+        window.addEventListener('focus', () => refreshProductPrices());
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') refreshProductPrices();
+        });
+
         async function completeSale() {
             const btn = document.getElementById('btn-complete-sale');
             if (!btn || btn.disabled) return;
@@ -3757,6 +3825,14 @@
             // Allow if cart has items OR payment on account (customer selected with empty cart)
             const isPaymentOnAccount = cart.length === 0 && selectedCustomer;
             if (cart.length === 0 && !isPaymentOnAccount) return;
+
+            if (!isPaymentOnAccount && navigator.onLine) {
+                const syncRes = await refreshProductPrices({ suppressAlert: true });
+                if (syncRes.cartChanged) {
+                    alert('Product prices were just updated:\n' + syncRes.changes.join('\n') + '\n\nPlease review the new total before completing the sale.');
+                    return;
+                }
+            }
 
             const amountInput = document.getElementById('amount-received');
             const total = calculateTotal();
@@ -3808,7 +3884,8 @@
                 payment_method: paymentMode,
                 discount_amount: getCalculatedDiscount(),
                 customer_id: selectedCustomer ? selectedCustomer.id : null,
-                is_payment_on_account: isPaymentOnAccount
+                is_payment_on_account: isPaymentOnAccount,
+                strict_price_check: navigator.onLine
             };
 
             try {

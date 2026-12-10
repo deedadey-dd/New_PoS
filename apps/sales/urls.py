@@ -30,6 +30,7 @@ urlpatterns = [
     
     # API Endpoints
     path('api/products/search/', views.api_product_search, name='api_product_search'),
+    path('api/pos/prices/', views.api_pos_prices, name='api_pos_prices'),
     path('api/checkout/', views.api_complete_sale, name='api_checkout'),
     path('api/<int:pk>/void/', views.api_void_sale, name='api_void_sale'),
     path('api/<int:pk>/refund/', views.api_refund_sale, name='api_refund_sale'),

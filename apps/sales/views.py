@@ -1945,6 +1945,22 @@ def api_product_search(request):
     return JsonResponse({'products': results})
 
 
+@login_required
+def api_pos_prices(request):
+    """Return current active ShopPrice values for the user's shop so POS stays in sync without a page refresh."""
+    shop = request.user.location
+    if not shop or shop.location_type != 'SHOP':
+        return JsonResponse({'success': True, 'prices': {}})
+
+    rows = ShopPrice.objects.filter(
+        tenant=request.user.tenant,
+        location=shop,
+        is_active=True,
+    ).values_list('product_id', 'selling_price')
+    prices = {str(pid): str(price) for pid, price in rows}
+    return JsonResponse({'success': True, 'prices': prices})
+
+
 def _validate_stock_for_cart(cart_items, shop, user):
     """
     Validate that stock is available according to shop settings and tenant rules.
@@ -2157,6 +2173,31 @@ def api_complete_sale(request):
     # Normal sale processing
     if not cart_items:
         return JsonResponse({'error': 'Cart is empty'}, status=400)
+
+    if data.get('strict_price_check'):
+        product_ids = [item.get('product_id') for item in cart_items if item.get('product_id')]
+        active_prices = dict(
+            ShopPrice.objects.filter(
+                tenant=request.user.tenant,
+                location=shop,
+                product_id__in=product_ids,
+                is_active=True,
+            ).values_list('product_id', 'selling_price')
+        )
+        mismatches = {}
+        for item in cart_items:
+            pid = item.get('product_id')
+            if pid in active_prices:
+                submitted_price = Decimal(str(item.get('unit_price', '0')))
+                current_price = active_prices[pid]
+                if submitted_price != current_price:
+                    mismatches[str(pid)] = str(current_price)
+        if mismatches:
+            return JsonResponse({
+                'error': 'Product prices have changed since your screen was loaded. Cart prices have been updated—please confirm the new total.',
+                'price_changed': True,
+                'updated_prices': mismatches,
+            }, status=409)
 
     stock_err = _validate_stock_for_cart(cart_items, shop, request.user)
     if stock_err:

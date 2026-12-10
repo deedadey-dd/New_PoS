@@ -636,6 +636,58 @@ def api_request_summary(request):
 
 
 @login_required
+@login_required
+def api_transfer_detail(request, pk):
+    """API endpoint to get full details of a stock transfer for modal display."""
+    transfer = get_object_or_404(
+        Transfer.objects.select_related(
+            'source_location', 'destination_location',
+            'created_by', 'sent_by', 'received_by'
+        ).prefetch_related('items__product', 'items__batch'),
+        pk=pk,
+        tenant=request.user.tenant,
+    )
+
+    if not transfer.user_can_view(request.user):
+        return JsonResponse({'error': 'Permission denied'}, status=403)
+
+    items = []
+    for item in transfer.items.all():
+        items.append({
+            'product_name': item.product.name,
+            'sku': item.product.sku or '',
+            'batch_number': item.batch.batch_number if item.batch else '-',
+            'quantity_requested': str(item.quantity_requested),
+            'quantity_sent': str(item.quantity_sent),
+            'quantity_received': str(item.quantity_received),
+        })
+
+    user = request.user
+    data = {
+        'id': transfer.pk,
+        'transfer_number': transfer.transfer_number,
+        'status': transfer.get_status_display(),
+        'status_code': transfer.status,
+        'source_location': transfer.source_location.name,
+        'destination_location': transfer.destination_location.name,
+        'created_by': (transfer.created_by.get_full_name() or transfer.created_by.email) if transfer.created_by else '-',
+        'created_at': transfer.created_at.strftime('%b %d, %Y %H:%M'),
+        'sent_by': (transfer.sent_by.get_full_name() or transfer.sent_by.email) if transfer.sent_by else None,
+        'sent_at': transfer.sent_at.strftime('%b %d, %Y %H:%M') if transfer.sent_at else None,
+        'received_by': (transfer.received_by.get_full_name() or transfer.received_by.email) if transfer.received_by else None,
+        'received_at': transfer.received_at.strftime('%b %d, %Y %H:%M') if transfer.received_at else None,
+        'notes': transfer.notes or '',
+        'items': items,
+        'can_edit': transfer.status == 'DRAFT' and transfer.user_is_source(user),
+        'can_send': transfer.user_can_send(user),
+        'can_receive': transfer.user_can_receive(user),
+        'detail_url': f'/transfers/{transfer.pk}/',
+        'edit_url': f'/transfers/{transfer.pk}/edit/',
+        'receive_url': f'/transfers/{transfer.pk}/receive/',
+    }
+    return JsonResponse(data)
+
+
 def api_request_detail(request, pk):
     """API endpoint to get full details of a single stock request for modal display."""
     stock_request = get_object_or_404(
