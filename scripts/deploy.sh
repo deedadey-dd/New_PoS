@@ -76,10 +76,11 @@ if [ "$DO_PULL" = true ]; then
         exit 1
     fi
 
-    # Stash any uncommitted local changes to avoid merge conflicts
-    if ! git diff-index --quiet HEAD -- 2>/dev/null; then
-        echo "[INFO] Stashing local changes before pulling..."
-        git stash --include-untracked
+    # Stash only tracked non-media local changes to avoid merge conflicts
+    # (never stash untracked files or media/, so production uploads are preserved and new repo media is merged in)
+    if ! git diff-index --quiet HEAD -- . ':!media/' 2>/dev/null; then
+        echo "[INFO] Stashing tracked local changes (excluding media/) before pulling..."
+        git stash push -m "deploy-auto-stash" -- . ':!media/'
     fi
 
     echo "[INFO] Fetching origin..."
